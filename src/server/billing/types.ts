@@ -131,6 +131,10 @@ export interface AsaasWebhookEvent {
   id?: string;
   dateCreated?: string;
   event:
+    | 'CHECKOUT_CREATED'
+    | 'CHECKOUT_PAID'
+    | 'CHECKOUT_CANCELED'
+    | 'CHECKOUT_EXPIRED'
     | 'PAYMENT_CREATED'
     | 'PAYMENT_AWAITING_RISK_ANALYSIS'
     | 'PAYMENT_PRE_AUTHORIZATION_FAILED'
@@ -157,6 +161,13 @@ export interface AsaasWebhookEvent {
     | 'SUBSCRIPTION_UPDATED'
     | 'SUBSCRIPTION_DELETED'
     | 'SUBSCRIPTION_INACTIVATED';
+  checkout?: {
+    id: string;
+    externalReference?: string;
+    customer?: string;
+    subscription?: string;
+    status?: string;
+  };
   payment?: AsaasPayment;
   subscription?: {
     id: string;

@@ -129,3 +129,20 @@ test("6. Sandbox vs Production key separation blocks mismatched Asaas and Stripe
   assert.doesNotThrow(() => validateStripeKeyEnvironment("sk_test_abc123", false));
   assert.doesNotThrow(() => validateStripeKeyEnvironment("sk_live_abc123", true));
 });
+
+test("7. Asaas trial rejects raw creditCard PAN/CVV payload (hosted checkout only)", async () => {
+  const svc = new BillingService();
+  await assert.rejects(
+    () =>
+      svc.subscribeAsaasTrial({
+        userId: "user-test-1",
+        userEmail: "test@example.com",
+        userName: "Test User",
+        planId: "individual",
+        interval: "monthly",
+        creditCard: { number: "4111111111111111", ccv: "123" },
+        holderInfo: { cpfCnpj: "12345678909" },
+      }),
+    (err) => err instanceof BillingHttpError && err.statusCode === 400
+  );
+});

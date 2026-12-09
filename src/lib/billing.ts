@@ -185,44 +185,41 @@ export async function cancelUnifiedSubscription(): Promise<boolean> {
 }
 
 /**
- * Inicia Assinatura Asaas com Teste Grátis de 7 Dias (Cartão de Crédito agendado para o 8º dia)
+ * Inicia Assinatura Asaas com Teste Grátis de 7 Dias via Checkout Hospedado Asaas (zero PAN/CVV no backend)
  */
 export async function subscribeAsaasTrial(params: {
   planId: "individual" | "family";
   interval: "monthly" | "yearly";
-  creditCard: {
-    holderName: string;
-    number: string;
-    expiryMonth: string;
-    expiryYear: string;
-    ccv: string;
-  };
   holderInfo: {
-    name: string;
-    email: string;
+    name?: string;
+    email?: string;
     cpfCnpj: string;
     phone?: string;
-    postalCode?: string;
-    addressNumber?: string;
   };
 }): Promise<{
   success: boolean;
-  subscriptionId: string;
+  provider: "asaas";
+  checkoutId: string;
+  checkoutUrl: string;
   trialEndsAt: string;
   firstBillingDate: string;
+  status: "PENDING_CHECKOUT";
 }> {
   const { data, error } = await apiFetch<{
     success: boolean;
-    subscriptionId: string;
+    provider: "asaas";
+    checkoutId: string;
+    checkoutUrl: string;
     trialEndsAt: string;
     firstBillingDate: string;
+    status: "PENDING_CHECKOUT";
   }>("/api/billing/asaas/subscribe-trial", {
     method: "POST",
     body: JSON.stringify(params),
   });
 
   if (error || !data) {
-    throw new Error(error || "Erro ao registrar cartão para o teste de 7 dias.");
+    throw new Error(error || "Erro ao iniciar checkout hospedado para o teste de 7 dias.");
   }
 
   return data;

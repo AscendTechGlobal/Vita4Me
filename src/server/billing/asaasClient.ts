@@ -191,6 +191,96 @@ export class AsaasClient {
   }
 
   /**
+   * Cria sessão de Checkout Hospedado Asaas (POST /v3/checkouts) para Assinatura Recorrente com Trial (1ª cobrança futura em nextDueDate)
+   * Zero tráfego de PAN/CVV pelo backend.
+   */
+  public async createHostedTrialCheckout(params: {
+    planName: string;
+    description: string;
+    value: number;
+    cycle: "MONTHLY" | "YEARLY";
+    nextDueDate: string; // Formato "YYYY-MM-DD HH:mm:ss"
+    externalReference: string;
+    successUrl: string;
+    cancelUrl: string;
+    expiredUrl: string;
+    customerData?: {
+      name?: string;
+      email?: string;
+      cpfCnpj?: string;
+      phone?: string;
+    };
+  }): Promise<{
+    checkoutId: string;
+    checkoutUrl: string;
+    nextDueDate: string;
+  }> {
+    const payload: Record<string, any> = {
+      billingTypes: ["CREDIT_CARD"],
+      chargeTypes: ["RECURRENT"],
+      minutesToExpire: 60,
+      externalReference: params.externalReference,
+      callback: {
+        successUrl: params.successUrl,
+        cancelUrl: params.cancelUrl,
+        expiredUrl: params.expiredUrl,
+      },
+      items: [
+        {
+          name: params.planName.slice(0, 60),
+          description: params.description.slice(0, 200),
+          quantity: 1,
+          value: params.value,
+        },
+      ],
+      subscription: {
+        cycle: params.cycle,
+        nextDueDate: params.nextDueDate,
+      },
+    };
+
+    if (params.customerData) {
+      const cleanCpf = params.customerData.cpfCnpj?.replace(/\D/g, "");
+      const cleanPhone = params.customerData.phone?.replace(/\D/g, "");
+      const customerData: Record<string, string> = {};
+      if (params.customerData.name?.trim()) customerData.name = params.customerData.name.trim();
+      if (params.customerData.email?.trim()) customerData.email = params.customerData.email.trim();
+      if (cleanCpf) customerData.cpfCnpj = cleanCpf;
+      if (cleanPhone) customerData.phone = cleanPhone;
+      if (Object.keys(customerData).length > 0) {
+        payload.customerData = customerData;
+      }
+    }
+
+    const res = await this.request<{ id: string; link?: string; url?: string }>(
+      "/checkouts",
+      {
+        method: "POST",
+        body: JSON.stringify(payload),
+      }
+    );
+
+    const hostedBase =
+      this.environment === "production"
+        ? "https://www.asaas.com"
+        : "https://sandbox.asaas.com";
+    const checkoutUrl =
+      res.link ||
+      res.url ||
+      (res.id ? `${hostedBase}/checkoutSession/show?id=${encodeURIComponent(res.id)}` : "");
+
+    if (!res.id || !checkoutUrl) {
+      throw new Error("Asaas não retornou o link da sessão de checkout hospedado.");
+    }
+
+    return {
+      checkoutId: res.id,
+      checkoutUrl,
+      nextDueDate: params.nextDueDate,
+    };
+  }
+
+  /**
    * Cria Assinatura Recorrente via Cartão em Checkout Hospedado Asaas (sem tráfego de PAN/CVV pelo backend)
    */
   public async createHostedCreditCardSubscription(params: {

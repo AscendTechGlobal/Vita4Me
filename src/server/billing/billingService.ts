@@ -446,7 +446,8 @@ export class BillingService {
   }
 
   /**
-   * Ativa Trial de 7 Dias com Cartão de Crédito Agendado no Asaas (1ª cobrança no 8º dia)
+   * Cria sessão de Checkout Hospedado Asaas para Trial de 7 Dias (1ª cobrança agendada no 8º dia)
+   * Sem trânsito de PAN/CVV pelo backend; ativação do trial ocorre apenas via webhook autenticado (CHECKOUT_PAID / SUBSCRIPTION_CREATED).
    */
   public async subscribeAsaasTrial(params: {
     userId: string;
@@ -454,16 +455,10 @@ export class BillingService {
     userName: string;
     planId: "individual" | "family";
     interval: "monthly" | "yearly";
-    creditCard: {
-      holderName: string;
-      number: string;
-      expiryMonth: string;
-      expiryYear: string;
-      ccv: string;
-    };
+    creditCard?: unknown;
     holderInfo: {
-      name: string;
-      email: string;
+      name?: string;
+      email?: string;
       cpfCnpj: string;
       phone?: string;
       postalCode?: string;
@@ -471,10 +466,20 @@ export class BillingService {
     };
   }): Promise<{
     success: boolean;
-    subscriptionId: string;
+    provider: "asaas";
+    checkoutId: string;
+    checkoutUrl: string;
     trialEndsAt: string;
     firstBillingDate: string;
+    status: "PENDING_CHECKOUT";
   }> {
+    if (params.creditCard) {
+      throw new BillingHttpError(
+        "Dados diretos de cartão (PAN/CVV) não são aceitos pelo backend. Utilize o checkout hospedado do Asaas.",
+        400
+      );
+    }
+
     if (!this.supabase) {
       throw new BillingHttpError("Supabase não inicializado no servidor.", 503);
     }
@@ -510,95 +515,47 @@ export class BillingService {
         ? planConfig.yearlyMonthlyEquivalentBrl * 12
         : planConfig.monthlyBrl;
 
-    // 1. Obter ou Criar Cliente no Asaas
-    const customer = await asaasClient.getOrCreateCustomer({
-      name: params.holderInfo.name || params.userName,
-      email: params.holderInfo.email || params.userEmail,
-      cpfCnpj: params.holderInfo.cpfCnpj,
-      phone: params.holderInfo.phone,
-      externalReference: `${params.userId}:${params.planId}`,
-    });
-
-    // 2. Calcular Datas (7 dias de teste completo, cobrança automática no 8º dia)
+    // 7 dias de teste completo, 1ª cobrança agendada para o 8º dia
     const now = new Date();
     const trialEnd = new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000);
     const firstBilling = new Date(now.getTime() + 8 * 24 * 60 * 60 * 1000);
-    const nextDueDateStr = firstBilling.toISOString().split("T")[0];
+    const firstBillingDateStr = firstBilling.toISOString().split("T")[0];
+    const nextDueDateFormatted = `${firstBillingDateStr} 12:00:00`;
 
-    // 3. Criar Subscrição no Asaas com cobrança agendada para nextDueDate
-    const sub = await asaasClient.createCreditCardSubscription({
-      customerId: customer.id,
+    const hosted = await asaasClient.createHostedTrialCheckout({
+      planName: `${planConfig.name} - 7 Dias Grátis`,
+      description: `Assinatura ${planConfig.name} (${params.interval === "yearly" ? "Anual" : "Mensal"}) com 7 dias de teste grátis; 1ª cobrança em ${firstBillingDateStr}`,
       value,
       cycle: params.interval === "yearly" ? "YEARLY" : "MONTHLY",
-      description: `Vita4Me ${planConfig.name} - Teste Grátis 7 Dias`,
-      externalReference: `${params.userId}:${params.planId}`,
-      nextDueDate: nextDueDateStr,
-      creditCard: params.creditCard,
-      creditCardHolderInfo: params.holderInfo,
+      nextDueDate: nextDueDateFormatted,
+      externalReference: `${params.userId}:${params.planId}:${params.interval}:trial`,
+      successUrl: `${this.appUrl}/?checkout_success=true&plan=${params.planId}&trial=true`,
+      cancelUrl: `${this.appUrl}/?checkout_canceled=true`,
+      expiredUrl: `${this.appUrl}/?checkout_canceled=true`,
+      customerData: {
+        name: params.holderInfo.name || params.userName,
+        email: params.holderInfo.email || params.userEmail,
+        cpfCnpj: params.holderInfo.cpfCnpj,
+        phone: params.holderInfo.phone,
+      },
     });
 
-    const lastDigits = params.creditCard.number.replace(/\D/g, "").slice(-4);
-
-    // 4. Atualizar Supabase (Profiles)
     await this.supabase
       .from("profiles")
       .update({
-        subscription_status: "trialing",
-        plan_tier: params.planId,
         billing_provider: "asaas",
-        billing_customer_id: customer.id,
-        billing_subscription_id: sub.subscriptionId,
-        asaas_customer_id: customer.id,
-        asaas_subscription_id: sub.subscriptionId,
-        trial_started_at: now.toISOString(),
-        trial_ends_at: trialEnd.toISOString(),
-        card_last_digits: lastDigits,
-        reminder_5_sent: false,
-        reminder_6_sent: false,
         updated_at: now.toISOString(),
       })
       .eq("id", params.userId);
 
-    await recordProductAnalyticsEvent(this.supabase, {
-      userId: params.userId,
-      eventName: "trial_started",
-      properties: {
-        plan_tier: params.planId,
-        billing_interval: params.interval,
-        provider: "asaas",
-        transaction_id: sub.subscriptionId,
-        event_id: `asaas_trial:${sub.subscriptionId}`,
-      },
-      eventId: `asaas_trial:${sub.subscriptionId}`,
-      source: "asaas_webhook",
-    });
-
-    const referralService = getServerReferralService(this.supabase);
-    if (referralService) {
-      await referralService.markTrialStarted({
-        userId: params.userId,
-        provider: "asaas",
-        planTier: params.planId,
-        subscriptionId: sub.subscriptionId,
-      }).catch((e) => console.warn("⚠️ [Referrals] Aviso em markTrialStarted Asaas:", e));
-    }
-
-    // 5. Enviar E-mail Transacional de Boas-Vindas ao Trial
-    sendTrialWelcomeEmail({
-      email: params.userEmail,
-      name: params.userName,
-      planName: planConfig.name,
-      trialEndsAt: trialEnd.toLocaleDateString("pt-BR"),
-      firstBillingDate: firstBilling.toLocaleDateString("pt-BR"),
-      amountBrl: value,
-      cardLastDigits: lastDigits,
-    }).catch((err) => console.error("⚠️ [Resend] Erro ao enviar boas-vindas do trial:", err));
-
     return {
       success: true,
-      subscriptionId: sub.subscriptionId,
+      provider: "asaas",
+      checkoutId: hosted.checkoutId,
+      checkoutUrl: hosted.checkoutUrl,
       trialEndsAt: trialEnd.toISOString(),
-      firstBillingDate: nextDueDateStr,
+      firstBillingDate: firstBillingDateStr,
+      status: "PENDING_CHECKOUT",
     };
   }
 
@@ -782,7 +739,7 @@ export class BillingService {
 
     const eventId = event.id
       ? `asaas_${event.id}`
-      : `asaas_${event.event}_${event.payment?.id || event.subscription?.id || "no_ref"}`;
+      : `asaas_${event.event}_${event.payment?.id || event.subscription?.id || event.checkout?.id || "no_ref"}`;
 
     // 2. Idempotência no Supabase
     if (this.supabase) {
@@ -809,8 +766,14 @@ export class BillingService {
 
     try {
       const payment = event.payment;
-      const externalRef = payment?.externalReference || event.subscription?.externalReference;
-      let [userId, planId] = (externalRef || "").split(":");
+      const externalRef =
+        payment?.externalReference ||
+        event.subscription?.externalReference ||
+        event.checkout?.externalReference;
+      const refParts = (externalRef || "").split(":");
+      let [userId, planId] = refParts;
+      const refInterval = refParts[2] === "yearly" ? "yearly" : "monthly";
+      const isTrialRef = refParts[3] === "trial";
 
       // Resiliência: se userId não estiver no externalReference, buscar no banco pelo customer ou subscription
       if (!userId && this.supabase) {
@@ -832,6 +795,85 @@ export class BillingService {
       }
 
       switch (event.event) {
+        case "CHECKOUT_PAID":
+        case "SUBSCRIPTION_CREATED": {
+          if (isTrialRef && userId && this.supabase) {
+            const { data: currentProf } = await this.supabase
+              .from("profiles")
+              .select("subscription_status, trial_started_at, email, full_name")
+              .eq("id", userId)
+              .maybeSingle();
+
+            if (currentProf?.subscription_status !== "active" && !currentProf?.trial_started_at) {
+              const resolvedPlan = planId === "family" ? "family" : "individual";
+              const now = new Date();
+              const trialEnd = new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000);
+              const firstBilling = new Date(now.getTime() + 8 * 24 * 60 * 60 * 1000);
+              const subId = event.subscription?.id || event.checkout?.subscription || null;
+              const custId = event.subscription?.customer || event.checkout?.customer || null;
+
+              await this.supabase
+                .from("profiles")
+                .update({
+                  subscription_status: "trialing",
+                  plan_tier: resolvedPlan,
+                  billing_provider: "asaas",
+                  ...(custId ? { billing_customer_id: custId, asaas_customer_id: custId } : {}),
+                  ...(subId ? { billing_subscription_id: subId, asaas_subscription_id: subId } : {}),
+                  trial_started_at: now.toISOString(),
+                  trial_ends_at: trialEnd.toISOString(),
+                  reminder_5_sent: false,
+                  reminder_6_sent: false,
+                  updated_at: now.toISOString(),
+                })
+                .eq("id", userId);
+
+              const trialRefId = subId || event.checkout?.id || eventId;
+              await recordProductAnalyticsEvent(this.supabase, {
+                userId,
+                eventName: "trial_started",
+                properties: {
+                  plan_tier: resolvedPlan,
+                  billing_interval: refInterval,
+                  provider: "asaas",
+                  transaction_id: trialRefId,
+                  event_id: `asaas_trial:${trialRefId}`,
+                },
+                eventId: `asaas_trial:${trialRefId}`,
+                source: "asaas_webhook",
+              });
+
+              const referralService = getServerReferralService(this.supabase);
+              if (referralService) {
+                await referralService.markTrialStarted({
+                  userId,
+                  provider: "asaas",
+                  planTier: resolvedPlan,
+                  subscriptionId: subId,
+                }).catch((e) => console.warn("⚠️ [Referrals] Aviso em markTrialStarted Asaas:", e));
+              }
+
+              if (currentProf?.email) {
+                const planConfig = BILLING_PLANS[resolvedPlan];
+                const valueBrl =
+                  refInterval === "yearly"
+                    ? planConfig.yearlyMonthlyEquivalentBrl * 12
+                    : planConfig.monthlyBrl;
+                sendTrialWelcomeEmail({
+                  email: currentProf.email,
+                  name: currentProf.full_name || "Paciente",
+                  planName: planConfig.name,
+                  trialEndsAt: trialEnd.toLocaleDateString("pt-BR"),
+                  firstBillingDate: firstBilling.toLocaleDateString("pt-BR"),
+                  amountBrl: valueBrl,
+                  cardLastDigits: "****",
+                }).catch((err) => console.error("⚠️ [Resend] Erro ao enviar boas-vindas do trial:", err));
+              }
+            }
+          }
+          break;
+        }
+
         case "PAYMENT_CONFIRMED":
         case "PAYMENT_RECEIVED": {
           // Nunca conceder acesso pago se status do pagamento for PENDING/OVERDUE/REFUNDED

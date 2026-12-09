@@ -206,14 +206,21 @@ export const BillingModal: React.FC<BillingModalProps> = ({ isOpen, onClose }) =
         setCpfError(null);
 
         if (method === "credit_card") {
-          setCardTrialSuccess(null);
-          setCardModalPlan({
+          const trialRes = await subscribeAsaasTrial({
             planId: targetPlanId,
-            planName: plan.name,
-            amountFormatted: `R$ ${price.toFixed(2).replace(".", ",")}`,
             interval,
+            holderInfo: {
+              name: profile?.full_name || "Titular",
+              email: profile?.email || "",
+              cpfCnpj: cpf.replace(/\D/g, ""),
+            },
           });
-          return;
+
+          if (trialRes.checkoutUrl) {
+            window.location.href = trialRes.checkoutUrl;
+            return;
+          }
+          throw new Error("Não foi possível obter a URL do checkout hospedado do Asaas.");
         }
 
         const checkoutRes = await createUnifiedCheckout({
@@ -277,66 +284,25 @@ export const BillingModal: React.FC<BillingModalProps> = ({ isOpen, onClose }) =
     e.preventDefault();
     if (!cardModalPlan) return;
 
-    const cleanCardNum = cardNumber.replace(/\D/g, "");
-    if (cleanCardNum.length < 13 || cleanCardNum.length > 19) {
-      alert("Informe um número de cartão válido.");
-      return;
-    }
-
-    const expParts = cardExpiry.split("/");
-    const expiryMonth = (expParts[0] || "").trim().padStart(2, "0");
-    let expiryYear = (expParts[1] || "").trim();
-    if (expiryYear.length === 2) expiryYear = `20${expiryYear}`;
-
-    if (!expiryMonth || !expiryYear || expiryYear.length !== 4) {
-      alert("Informe a validade do cartão no formato MM/AA ou MM/AAAA.");
-      return;
-    }
-
-    if (cardCcv.trim().length < 3) {
-      alert("Informe o código de segurança (CVV) do cartão.");
-      return;
-    }
-
     setIsSubmittingCard(true);
     try {
       const res = await subscribeAsaasTrial({
         planId: cardModalPlan.planId,
         interval: cardModalPlan.interval,
-        creditCard: {
-          holderName: cardHolderName.trim() || profile?.full_name || "Titular",
-          number: cleanCardNum,
-          expiryMonth,
-          expiryYear,
-          ccv: cardCcv.trim(),
-        },
         holderInfo: {
           name: cardHolderName.trim() || profile?.full_name || "Titular",
           email: profile?.email || "",
           cpfCnpj: cpf.replace(/\D/g, ""),
-          phone: cardPhone.replace(/\D/g, "") || "11999999999",
-          postalCode: cardPostalCode.replace(/\D/g, "") || "01310100",
-          addressNumber: "1",
+          phone: cardPhone.replace(/\D/g, "") || undefined,
         },
       });
 
-      if (res.success) {
-        confetti({
-          particleCount: 120,
-          spread: 80,
-          origin: { y: 0.6 },
-        });
-        setCardTrialSuccess({
-          firstBillingDate: new Date(res.firstBillingDate + "T12:00:00").toLocaleDateString("pt-BR"),
-          planName: cardModalPlan.planName,
-        });
-        if (reloadProfile) {
-          await reloadProfile();
-        }
+      if (res.success && res.checkoutUrl) {
+        window.location.href = res.checkoutUrl;
       }
     } catch (err: any) {
-      console.error("Erro ao iniciar trial com cartão:", err);
-      alert(err.message || "Falha ao validar cartão no Asaas. Verifique os dados informados.");
+      console.error("Erro ao iniciar checkout hospedado do trial:", err);
+      alert(err.message || "Falha ao abrir checkout hospedado do Asaas.");
     } finally {
       setIsSubmittingCard(false);
     }
