@@ -1,3 +1,6 @@
+> **[LEGACY / OUTDATED — 16/10/2026]** Este histórico contém referências antigas de infraestrutura (`.run.app` exposta, `node:20-alpine`) e preços antigos (`R$ 29,90`/`R$ 59,90`).  
+> **Fonte de Verdade Atual:** Consulte [`docs/VITA4ME_SAAS_TECHNICAL_BLUEPRINT.md`](./docs/VITA4ME_SAAS_TECHNICAL_BLUEPRINT.md) e [`docs/VITA4ME_PRODUCT_MARKETING_MASTER.md`](./docs/VITA4ME_PRODUCT_MARKETING_MASTER.md).
+
 # 📋 Vita4Me — Relatório de Atividades, Histórico & Manual Passo a Passo de Engenharia
 **Última Atualização:** 16/10/2026  
 **Status do Projeto:** ✅ Estável, Compilação Zero Erros (`npx tsc --noEmit` e `npm run build`), Deploy Contínuo Ativo no Google Cloud Run  

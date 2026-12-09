@@ -188,6 +188,12 @@ export const BillingModal: React.FC<BillingModalProps> = ({ isOpen, onClose }) =
         currency: isUsd ? "USD" : "BRL",
         provider: region === "brasil" ? "asaas" : "stripe",
       });
+      void import("../lib/referrals").then(({ notifyReferralCheckoutStarted }) =>
+        notifyReferralCheckoutStarted({
+          plan_tier: plan.id === "family" ? "family" : "individual",
+          provider: region === "brasil" ? "asaas" : "stripe",
+        })
+      );
 
       // 1. Rota Brasil (Asaas - Pix ou Cartão)
       const targetPlanId = plan.id === "family" ? "family" : "individual";

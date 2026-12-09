@@ -33,6 +33,15 @@ import {
   upsertUserAttribution,
 } from "./src/server/analytics/analyticsService.js";
 import { AnalyticsEvent, EVENT_DESTINATION_MAP } from "./src/analytics/events.js";
+import { getServerReferralService } from "./src/server/referrals/referralFactory.js";
+import {
+  createReferralRouter,
+  extractSignedReferralFromRequest,
+} from "./src/server/referrals/referralRoutes.js";
+import {
+  renderHtmlWithRouteSeo,
+  resolveHttpRobotsHeader,
+} from "./src/lib/seoRoutes.js";
 
 dotenv.config();
 
@@ -180,12 +189,16 @@ app.use(
   })
 );
 
-// Permissions-Policy explícita restringindo recursos sensíveis do navegador
-app.use((_req, res, next) => {
+// Permissions-Policy explícita restringindo recursos sensíveis do navegador + X-Robots-Tag em rotas não indexáveis
+app.use((req, res, next) => {
   res.setHeader(
     "Permissions-Policy",
     'camera=(), microphone=(), geolocation=(), usb=(), interest-cohort=(), payment=(self "https://js.stripe.com")'
   );
+  const robotsHeader = resolveHttpRobotsHeader(req.path);
+  if (robotsHeader) {
+    res.setHeader("X-Robots-Tag", robotsHeader);
+  }
   next();
 });
 
@@ -408,6 +421,18 @@ app.post(
               eventId: `stripe:${event.id}`,
               source: "stripe_webhook",
             });
+
+            if (session.payment_status === "no_payment_required") {
+              const referralService = getServerReferralService(supabaseAdmin);
+              if (referralService) {
+                await referralService.markTrialStarted({
+                  userId,
+                  provider: "stripe",
+                  planTier: planId === "family" ? "family" : "individual",
+                  subscriptionId: typeof session.subscription === "string" ? session.subscription : null,
+                }).catch((e) => console.warn("⚠️ [Referrals] Aviso em markTrialStarted Stripe:", e));
+              }
+            }
           }
 
           // Disparo automático de e-mail de Boas-Vindas com Teste Grátis via Resend
@@ -525,6 +550,34 @@ app.post(
                 eventId: `stripe:${event.id}`,
                 source: "stripe_webhook",
               });
+
+              const referralService = getServerReferralService(supabaseAdmin);
+              if (referralService) {
+                const invoiceExtra = invoice as Stripe.Invoice & {
+                  charge?: string | { id?: string } | null;
+                  payment_intent?: string | { id?: string } | null;
+                };
+                const chargeId =
+                  typeof invoiceExtra.charge === "string"
+                    ? invoiceExtra.charge
+                    : invoiceExtra.charge?.id || null;
+                const paymentIntentId =
+                  typeof invoiceExtra.payment_intent === "string"
+                    ? invoiceExtra.payment_intent
+                    : invoiceExtra.payment_intent?.id || null;
+
+                await referralService.recordConfirmedPayment({
+                  userId: paidProf.id,
+                  paymentProvider: "stripe",
+                  providerPaymentId: invoice.id,
+                  providerEventId: event.id,
+                  providerChargeId: chargeId || paymentIntentId,
+                  subscriptionId: typeof invoice.subscription === "string" ? invoice.subscription : null,
+                  planTier: paidProf.plan_tier === "family" ? "family" : "individual",
+                  grossAmount: Number((invoice.amount_paid / 100).toFixed(2)),
+                  currency: (invoice.currency || "usd").toUpperCase() === "BRL" ? "BRL" : "USD",
+                }).catch((e) => console.warn("⚠️ [Referrals] Aviso em recordConfirmedPayment Stripe:", e));
+              }
             }
           }
 
@@ -556,6 +609,48 @@ app.post(
                 updated_at: new Date().toISOString(),
               })
               .eq("stripe_customer_id", customerId);
+          }
+          break;
+        }
+
+        case "charge.refunded": {
+          const charge = event.data.object as Stripe.Charge & {
+            invoice?: string | Stripe.Invoice | null;
+            payment_intent?: string | Stripe.PaymentIntent | null;
+          };
+          const referralService = getServerReferralService(supabaseAdmin);
+          if (referralService) {
+            const invoiceId = typeof charge.invoice === "string" ? charge.invoice : charge.invoice?.id || null;
+            const paymentIntentId =
+              typeof charge.payment_intent === "string" ? charge.payment_intent : charge.payment_intent?.id || null;
+            await referralService.reverseCommissionForPayment({
+              paymentProvider: "stripe",
+              providerPaymentId: invoiceId,
+              providerChargeId: charge.id || paymentIntentId,
+              refundedAmount: Number(((charge.amount_refunded || charge.amount || 0) / 100).toFixed(2)),
+              reason: "stripe_charge_refunded",
+              reference: event.id,
+            }).catch((e) => console.warn("⚠️ [Referrals] Aviso em charge.refunded Stripe:", e));
+          }
+          break;
+        }
+
+        case "charge.dispute.created": {
+          const dispute = event.data.object as Stripe.Dispute;
+          const referralService = getServerReferralService(supabaseAdmin);
+          if (referralService) {
+            const chargeId = typeof dispute.charge === "string" ? dispute.charge : dispute.charge?.id || null;
+            const piId =
+              typeof dispute.payment_intent === "string"
+                ? dispute.payment_intent
+                : dispute.payment_intent?.id || null;
+            await referralService.reverseCommissionForPayment({
+              paymentProvider: "stripe",
+              providerChargeId: chargeId || piId,
+              refundedAmount: Number(((dispute.amount || 0) / 100).toFixed(2)),
+              reason: "stripe_chargeback_dispute",
+              reference: event.id,
+            }).catch((e) => console.warn("⚠️ [Referrals] Aviso em charge.dispute.created Stripe:", e));
           }
           break;
         }
@@ -705,6 +800,9 @@ interface AuthenticatedRequest extends Request {
     id: string;
     email?: string;
     role?: string;
+    app_metadata?: Record<string, unknown>;
+    created_at?: string;
+    email_confirmed_at?: string | null;
   };
 }
 
@@ -732,6 +830,9 @@ const requireAuth = async (req: AuthenticatedRequest, res: Response, next: NextF
       id: user.id,
       email: user.email,
       role: user.role,
+      app_metadata: (user.app_metadata as Record<string, unknown>) || {},
+      created_at: user.created_at,
+      email_confirmed_at: user.email_confirmed_at || null,
     };
 
     next();
@@ -1084,6 +1185,37 @@ app.post("/api/auth/register", async (req: Request, res: Response) => {
       });
     }
 
+    // Vincular referral primeiro-toque a partir de cookie HttpOnly assinado (nunca aceitando partner_id do frontend)
+    let referralBinding: { attributed: boolean; referralCode: string | null } = {
+      attributed: false,
+      referralCode: null,
+    };
+    if (data.user?.id) {
+      const referralService = getServerReferralService(supabaseAdmin);
+      const signedCookie = extractSignedReferralFromRequest(req);
+      if (referralService && signedCookie) {
+        const rawUtms = (req.body?.utms || {}) as Record<string, unknown>;
+        const bound = await referralService.bindUserAttribution({
+          userId: data.user.id,
+          userCreatedAt: data.user.created_at,
+          cookiePayload: signedCookie,
+          utms: {
+            source: typeof rawUtms.utm_source === "string" ? rawUtms.utm_source : null,
+            medium: typeof rawUtms.utm_medium === "string" ? rawUtms.utm_medium : null,
+            campaign: typeof rawUtms.utm_campaign === "string" ? rawUtms.utm_campaign : null,
+            content: typeof rawUtms.utm_content === "string" ? rawUtms.utm_content : null,
+            term: typeof rawUtms.utm_term === "string" ? rawUtms.utm_term : null,
+          },
+          isNewSignup: true,
+          sourceFlow: "email_register",
+        }).catch(() => ({ attributed: false }));
+        referralBinding = {
+          attributed: Boolean(bound.attributed),
+          referralCode: (bound as any).attribution?.referral_code || null,
+        };
+      }
+    }
+
     // Disparar e-mail de Boas-Vindas via Resend sem bloquear a resposta
     sendWelcomeTrialEmail({
       to: cleanEmail,
@@ -1097,6 +1229,8 @@ app.post("/api/auth/register", async (req: Request, res: Response) => {
       autoConfirmed: true,
       consentsRecorded: true,
       documentVersion: docVersion,
+      referralAttributed: referralBinding.attributed,
+      referralCode: referralBinding.referralCode,
     });
   } catch (err: any) {
     console.error("❌ Erro em /api/auth/register:", err?.message || err);
@@ -1193,7 +1327,12 @@ app.delete("/api/auth/account", requireAuth, async (req: AuthenticatedRequest, r
       }
     } catch { }
 
-    // 3. Remover registros das tabelas clínicas do usuário
+    // 3. Remover registros das tabelas clínicas do usuário (preservando ledger financeiro anônimo em referral_commissions)
+    await supabaseAdmin
+      .from("referral_commissions")
+      .update({ referred_user_id: null, attribution_id: null })
+      .eq("referred_user_id", userId);
+
     await Promise.allSettled([
       supabaseAdmin.from("daily_habits").delete().eq("user_id", userId),
       supabaseAdmin.from("health_records").delete().eq("user_id", userId),
@@ -1203,6 +1342,7 @@ app.delete("/api/auth/account", requireAuth, async (req: AuthenticatedRequest, r
       supabaseAdmin.from("family_members").delete().eq("user_id", userId),
       supabaseAdmin.from("user_consents").delete().eq("user_id", userId),
       supabaseAdmin.from("user_attribution").delete().eq("user_id", userId),
+      supabaseAdmin.from("referral_attributions").delete().eq("referred_user_id", userId),
       supabaseAdmin.from("product_analytics_events").delete().eq("user_id", userId),
       supabaseAdmin.from("tracking_consent_logs").delete().eq("user_id", userId),
       supabaseAdmin.from("profiles").delete().eq("id", userId),
@@ -2995,7 +3135,13 @@ app.post("/api/analytics/events", requireAuth, async (req: AuthenticatedRequest,
     }
 
     // Conversões financeiras confirmadas não são aceitas diretamente do cliente (somente webhook/server)
-    if (eventName === "trial_started" || eventName === "subscription_started" || eventName === "subscription_activated") {
+    if (
+      eventName === "trial_started" ||
+      eventName === "subscription_started" ||
+      eventName === "subscription_activated" ||
+      eventName === "referral_trial_started" ||
+      eventName === "referral_conversion"
+    ) {
       return res.status(403).json({
         error: "Eventos de conversão financeira são registrados exclusivamente pelo servidor após confirmação do gateway.",
         code: "SERVER_CONFIRMED_ONLY",
@@ -3128,6 +3274,22 @@ app.post("/api/email/test", requireAuth, async (req: AuthenticatedRequest, res: 
 });
 
 // ==============================================================================
+// 7.6 REFERRAL & AFFILIATE ENGINE ROUTES (/r/:code, /api/referrals/*, /api/admin/referrals/*)
+// ==============================================================================
+const referralServiceInstance = getServerReferralService(supabaseAdmin);
+if (referralServiceInstance) {
+  app.use(
+    createReferralRouter({
+      referralService: referralServiceInstance,
+      supabaseAdmin,
+      requireAuth,
+      generalLimiter,
+      isProd: IS_PROD,
+    })
+  );
+}
+
+// ==============================================================================
 // 9. VITE SPA HOSTING & STATIC SERVER
 // ==============================================================================
 async function startServer() {
@@ -3184,6 +3346,11 @@ async function startServer() {
       );
     }
 
+    const indexHtmlPath = path.resolve(distPath, "index.html");
+    const cachedIndexHtml = fs.existsSync(indexHtmlPath)
+      ? fs.readFileSync(indexHtmlPath, "utf8")
+      : null;
+
     // 4. Fallback para rotas do SPA (React Router)
     // Se a requisição pediu um asset ou arquivo estático que não existe, retorne 404
     // Isso impede que arquivos .js/.css inexistentes recebam index.html ou gerem erros de MIME type
@@ -3192,7 +3359,10 @@ async function startServer() {
         return res.status(404).type("text/plain").send("Not Found");
       }
       res.setHeader("Cache-Control", "no-cache, no-store, must-revalidate");
-      res.sendFile(path.resolve(distPath, "index.html"));
+      if (cachedIndexHtml) {
+        return res.type("html").send(renderHtmlWithRouteSeo(cachedIndexHtml, req.path));
+      }
+      return res.sendFile(indexHtmlPath);
     });
   }
 

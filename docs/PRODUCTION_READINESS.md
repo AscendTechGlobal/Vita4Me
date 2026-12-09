@@ -1,3 +1,6 @@
+> **[LEGACY / OUTDATED — 20/08/2026]** Este relatório histórico descreve uma fase anterior (domínio `vita4me.app`, antes do Cloud Run + Cloudflare Worker + Asaas + Gaveta de Exames + GTM/CMP).  
+> **Fonte de Verdade Atual:** Consulte [`docs/VITA4ME_SAAS_TECHNICAL_BLUEPRINT.md`](./VITA4ME_SAAS_TECHNICAL_BLUEPRINT.md).
+
 # 🚀 Vita4Me — Relatório Consolidado de Production Readiness & Go-Live
 
 > **Status Geral do Projeto:** `🟡 CODE READY — CONFIGURAÇÃO DE PRODUÇÃO PENDENTE`  

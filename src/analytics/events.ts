@@ -8,6 +8,12 @@ export type AnalyticsEvent =
   | 'signup_completed'
   | 'login_completed'
   | 'oauth_initiated'
+  // Referral & Affiliate Engine (sem PII / sem dados clínicos)
+  | 'referral_visit'
+  | 'referral_signup'
+  | 'referral_trial_started'
+  | 'referral_checkout_started'
+  | 'referral_conversion'
   // Onboarding
   | 'onboarding_started'
   | 'onboarding_completed'
@@ -55,6 +61,9 @@ export interface EventProperties {
   event_id?: string;
   transaction_id?: string;
   provider?: 'stripe' | 'asaas' | 'google' | 'email_password';
+  referral_code?: string;
+  partner_type?: string;
+  attribution_model?: string;
   has_file?: boolean;
   file_type?: 'pdf' | 'image';
   step?: string;
@@ -74,6 +83,11 @@ export const EVENT_DESTINATION_MAP: Record<AnalyticsEvent, EventDestination> = {
   signup_completed: 'MARKETING_ALLOWED',
   login_completed: 'ANALYTICS_ALLOWED',
   oauth_initiated: 'ANALYTICS_ALLOWED',
+  referral_visit: 'ANALYTICS_ALLOWED',
+  referral_signup: 'MARKETING_ALLOWED',
+  referral_trial_started: 'MARKETING_ALLOWED',
+  referral_checkout_started: 'MARKETING_ALLOWED',
+  referral_conversion: 'MARKETING_ALLOWED',
   onboarding_started: 'INTERNAL_ONLY',
   onboarding_completed: 'INTERNAL_ONLY',
 
@@ -191,6 +205,9 @@ const SAFE_EXTERNAL_KEYS = new Set([
   'event_id',
   'transaction_id',
   'provider',
+  'referral_code',
+  'partner_type',
+  'attribution_model',
   'step',
 ]);
 
@@ -265,8 +282,8 @@ export function sanitizeTrackingPath(rawPath: string): string {
     return pathname;
   }
 
-  // Rotas autenticadas da área clínica nunca propagam query strings para fora
-  if (pathname.startsWith('/app')) {
+  // Rotas autenticadas e administrativas nunca propagam query strings para fora
+  if (pathname.startsWith('/app') || pathname.startsWith('/admin')) {
     return pathname;
   }
 
@@ -326,6 +343,7 @@ export function isSensitiveAuthenticatedPath(pathname: string): boolean {
   const cleanPath = sanitizeTrackingPath(pathname).split('?')[0];
   return (
     cleanPath.startsWith('/app') ||
+    cleanPath.startsWith('/admin') ||
     cleanPath.startsWith('/reset-password') ||
     cleanPath.startsWith('/auth/confirm')
   );

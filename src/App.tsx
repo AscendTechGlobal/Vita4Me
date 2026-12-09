@@ -2,11 +2,13 @@ import React, { Suspense, lazy, useEffect } from "react";
 import { BrowserRouter, Routes, Route, Navigate, useNavigate, useLocation, useOutletContext } from "react-router-dom";
 import { AuthProvider, useAuth } from "./contexts/AuthContext";
 import { trackPageView } from "./analytics/analytics";
+import { applyClientSeoForPath } from "./lib/seoRoutes";
 import { CookieConsentBanner } from "./components/CookieConsentBanner";
 import { hasActivePasswordRecoveryFlag } from "./lib/supabase";
 import { ThemeProvider } from "./contexts/ThemeContext";
 import { LanguageProvider } from "./contexts/LanguageContext";
 import { ProtectedRoute } from "./components/ProtectedRoute";
+import { AdminProtectedRoute } from "./components/AdminProtectedRoute";
 import { AppLayout } from "./layouts/AppLayout";
 import { AuthPageView } from "./components/AuthPageView";
 import { ActiveTab } from "./components/Sidebar";
@@ -26,6 +28,8 @@ const AuthConfirmView = lazy(() => import("./components/AuthConfirmView").then(m
 const ResetPasswordView = lazy(() => import("./components/ResetPasswordView").then(m => ({ default: m.ResetPasswordView })));
 const LegalPageView = lazy(() => import("./components/LegalPageView").then(m => ({ default: m.LegalPageView })));
 const BillingModal = lazy(() => import("./components/BillingModal").then(m => ({ default: m.BillingModal })));
+const ReferralRedirectView = lazy(() => import("./components/ReferralRedirectView").then(m => ({ default: m.ReferralRedirectView })));
+const ReferralAdminView = lazy(() => import("./components/ReferralAdminView").then(m => ({ default: m.ReferralAdminView })));
 
 const LoadingSpinner = () => (
   <div className="flex items-center justify-center p-12 min-h-[300px]">
@@ -59,6 +63,7 @@ const TAB_ROUTES: Record<ActiveTab, string> = {
   habits: "/app/rotina",
   chat: "/app/assistente",
   settings: "/app/configuracoes",
+  admin: "/admin/partners",
 };
 
 const DashboardRoute: React.FC = () => {
@@ -173,6 +178,11 @@ const SettingsRoute: React.FC = () => {
   );
 };
 
+const ReferralAdminRoute: React.FC = () => {
+  const navigate = useNavigate();
+  return <ReferralAdminView onBack={() => navigate("/app")} />;
+};
+
 // ── COMPONENTE DE WRAPPER DA LANDING PAGE COM SUPORTE A BILLING MODAL ──
 const LandingPageWrapper: React.FC = () => {
   const { user, isPasswordRecovery } = useAuth();
@@ -236,12 +246,31 @@ const AuthConfirmWrapper: React.FC = () => {
   return <AuthConfirmView onGoToLogin={() => navigate("/login")} />;
 };
 
-// ── RASTREADOR CENTRAL DE ROTAS SPA (COM SANITIZAÇÃO DE URL) ──
+// ── RASTREADOR CENTRAL DE ROTAS SPA (COM SANITIZAÇÃO DE URL + SEO + FALLBACK ?ref=) ──
 const SpaRouteTracker: React.FC = () => {
   const location = useLocation();
   useEffect(() => {
+    applyClientSeoForPath(location.pathname);
     trackPageView(location.pathname, document.title);
-  }, [location.pathname]);
+
+    const searchParams = new URLSearchParams(location.search);
+    const refCode = searchParams.get("ref");
+    if (refCode && refCode.trim() && !location.pathname.startsWith("/r/")) {
+      void import("./lib/referrals").then(({ buildPreservedUtmQueryString, captureReferralCodeFromClient }) => {
+        void captureReferralCodeFromClient({
+          code: refCode,
+          search: location.search,
+          landingPath: location.pathname,
+        });
+        try {
+          const cleanQuery = buildPreservedUtmQueryString(location.search);
+          window.history.replaceState({}, document.title, `${location.pathname}${cleanQuery}`);
+        } catch {
+          // Silencioso
+        }
+      });
+    }
+  }, [location.pathname, location.search]);
   return null;
 };
 
@@ -256,6 +285,7 @@ export function App() {
               <Routes>
                 {/* ── ROTAS PÚBLICAS ── */}
                 <Route path="/" element={<LandingPageWrapper />} />
+                <Route path="/r/:code" element={<ReferralRedirectView />} />
                 <Route path="/login" element={<AuthPageView initialTab="login" />} />
                 <Route path="/cadastro" element={<AuthPageView initialTab="signup" />} />
                 <Route path="/auth/confirm" element={<AuthConfirmWrapper />} />
@@ -281,6 +311,13 @@ export function App() {
                   <Route path="rotina" element={<HabitsRoute />} />
                   <Route path="assistente" element={<ChatRoute />} />
                   <Route path="configuracoes" element={<SettingsRoute />} />
+                </Route>
+
+                {/* ── ÁREA ADMINISTRATIVA MÍNIMA DO REFERRAL ENGINE (/admin/*) ── */}
+                <Route path="/admin" element={<AdminProtectedRoute />}>
+                  <Route index element={<Navigate to="/admin/partners" replace />} />
+                  <Route path="partners" element={<ReferralAdminRoute />} />
+                  <Route path="*" element={<Navigate to="/admin/partners" replace />} />
                 </Route>
 
                 {/* ── FALLBACK ── */}

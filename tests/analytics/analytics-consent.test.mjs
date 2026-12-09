@@ -165,7 +165,7 @@ test('1. Sem consentimento: Consent Mode default denied, zero scripts externos e
         });
 
         const defaultCmd = dom.windowObj.dataLayer.find(
-          (entry) => Array.isArray(entry) && entry[0] === 'consent' && entry[1] === 'default'
+          (entry) => Boolean(entry && entry[0] === 'consent' && entry[1] === 'default')
         );
         assert.ok(defaultCmd, 'gtag consent default deve ser enfileirado');
         assert.equal(defaultCmd[2].analytics_storage, 'denied');
@@ -251,7 +251,7 @@ test('3. Analytics ONLY: carrega GTM/Clarity em rota pública, grava UTM sem cli
 
         const updateCmd = [...dom.windowObj.dataLayer]
           .reverse()
-          .find((entry) => Array.isArray(entry) && entry[0] === 'consent' && entry[1] === 'update');
+          .find((entry) => Boolean(entry && entry[0] === 'consent' && entry[1] === 'update'));
         assert.equal(updateCmd[2].analytics_storage, 'granted');
         assert.equal(updateCmd[2].ad_storage, 'denied');
 
@@ -344,7 +344,7 @@ test('4. Analytics + Marketing + Revogação posterior revoga Consent Mode, Clar
 
         const lastUpdate = [...dom.windowObj.dataLayer]
           .reverse()
-          .find((entry) => Array.isArray(entry) && entry[0] === 'consent' && entry[1] === 'update');
+          .find((entry) => Boolean(entry && entry[0] === 'consent' && entry[1] === 'update'));
         assert.equal(lastUpdate[2].analytics_storage, 'denied');
         assert.equal(lastUpdate[2].ad_storage, 'denied');
 
@@ -710,7 +710,7 @@ test('7. E2E Build + CSP + Endpoints /api/analytics + Browser Chrome real (CMP L
           consentKey: localStorage.getItem('${TRACKING_CONSENT_STORAGE_KEY}'),
           attrKey: localStorage.getItem('${ATTRIBUTION_STORAGE_KEY}'),
           defaultDenied: Array.isArray(window.dataLayer) && window.dataLayer.some(
-            e => Array.isArray(e) && e[0] === 'consent' && e[1] === 'default' && e[2]?.analytics_storage === 'denied' && e[2]?.ad_storage === 'denied' && e[2]?.ad_user_data === 'denied' && e[2]?.ad_personalization === 'denied'
+            e => Boolean(e && e[0] === 'consent' && e[1] === 'default' && e[2]?.analytics_storage === 'denied' && e[2]?.ad_storage === 'denied' && e[2]?.ad_user_data === 'denied' && e[2]?.ad_personalization === 'denied')
           ),
           thirdPartyScripts: [...document.querySelectorAll('script[src]')].filter(s =>
             /googletagmanager|connect\\.facebook\\.net|clarity\\.ms/i.test(s.src)
@@ -737,7 +737,11 @@ test('7. E2E Build + CSP + Endpoints /api/analytics + Browser Chrome real (CMP L
         `);
         await new Promise((r) => setTimeout(r, 200));
         await cdpCall('Page.reload');
-        await new Promise((r) => setTimeout(r, 700));
+        for (let i = 0; i < 60; i++) {
+          const readyFooter = await evalJs(`[...document.querySelectorAll('button')].some(b => b.textContent.includes('Preferências de Cookies'))`);
+          if (readyFooter) break;
+          await new Promise((r) => setTimeout(r, 150));
+        }
         const afterRejectReload = await evalJs(`({
           stored: JSON.parse(localStorage.getItem('${TRACKING_CONSENT_STORAGE_KEY}') || 'null'),
           bannerOpen: Boolean(document.querySelector('[aria-label="Preferências de Cookies e Privacidade"]')),
@@ -760,7 +764,11 @@ test('7. E2E Build + CSP + Endpoints /api/analytics + Browser Chrome real (CMP L
             btns.find(b => b.textContent.includes('Preferências de Cookies'))?.click();
           })()
         `);
-        await new Promise((r) => setTimeout(r, 150));
+        for (let i = 0; i < 30; i++) {
+          const cbReady = await evalJs(`Boolean(document.querySelector('[aria-label="Autorizar cookies de Analytics"]'))`);
+          if (cbReady) break;
+          await new Promise((r) => setTimeout(r, 100));
+        }
         await evalJs(`
           (() => {
             const analyticsCb = document.querySelector('[aria-label="Autorizar cookies de Analytics"]');
@@ -769,7 +777,11 @@ test('7. E2E Build + CSP + Endpoints /api/analytics + Browser Chrome real (CMP L
             if (mktCb && mktCb.checked) mktCb.click();
           })()
         `);
-        await new Promise((r) => setTimeout(r, 100));
+        for (let i = 0; i < 30; i++) {
+          const synced = await evalJs(`Boolean(document.querySelector('[aria-label="Autorizar cookies de Analytics"]')?.checked && !document.querySelector('[aria-label="Autorizar cookies de Marketing"]')?.checked)`);
+          if (synced) break;
+          await new Promise((r) => setTimeout(r, 50));
+        }
         await evalJs(`
           (() => {
             const btns = [...document.querySelectorAll('button')];
@@ -946,7 +958,7 @@ test('7. E2E Build + CSP + Endpoints /api/analytics + Browser Chrome real (CMP L
         const afterRevoke = await evalJs(`({
           stored: JSON.parse(localStorage.getItem('${TRACKING_CONSENT_STORAGE_KEY}') || 'null'),
           attr: localStorage.getItem('${ATTRIBUTION_STORAGE_KEY}'),
-          lastConsentUpdate: [...(window.dataLayer || [])].reverse().find(e => Array.isArray(e) && e[0] === 'consent' && e[1] === 'update')
+          lastConsentUpdate: [...(window.dataLayer || [])].reverse().find(e => Boolean(e && e[0] === 'consent' && e[1] === 'update'))
         })`);
         assert.equal(afterRevoke.stored?.analytics, false);
         assert.equal(afterRevoke.stored?.marketing, false);

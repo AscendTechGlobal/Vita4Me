@@ -95,6 +95,7 @@ export interface AsaasPayment {
   customer: string;
   subscription?: string;
   value: number;
+  refundedValue?: number;
   netValue?: number;
   billingType: 'PIX' | 'CREDIT_CARD' | 'BOLETO' | 'UNDEFINED';
   status:

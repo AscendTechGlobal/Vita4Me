@@ -95,8 +95,10 @@ function ensureGtagQueue(): (...args: unknown[]) => void {
   };
   win.dataLayer = win.dataLayer || [];
   if (typeof win.gtag !== 'function') {
-    win.gtag = function gtagPush(...args: unknown[]) {
-      win.dataLayer!.push(args);
+    win.gtag = function gtagPush() {
+      // O GTM exige objetos Arguments (não Array literal) para processar gtag('consent', ...)
+      // eslint-disable-next-line prefer-rest-params
+      win.dataLayer!.push(arguments);
     };
   }
   return win.gtag;
