@@ -156,21 +156,20 @@ export const LandingPageView: React.FC<LandingPageViewProps> = ({
     <div className="min-h-screen bg-[#061F18] text-[#F3FAF6] font-sans selection:bg-[#7AC943] selection:text-[#0A3B2E] relative">
       
       {/* 1. Top Announcement Bar */}
-      <div className="bg-gradient-to-r from-[#0A3B2E] via-[#126D4A] to-[#0A3B2E] border-b border-[#126D4A]/50 py-2 px-4 text-center text-xs font-semibold text-[#CDEBC5]">
-        <span className="inline-flex items-center gap-2">
-          <span className="w-2 h-2 rounded-full bg-[#7AC943]" />
-          <span><strong>Vita4Me 2.0:</strong> Tradução instantânea de exames laboratoriais e prontuário integrado disponível com 7 dias grátis.</span>
+      <div className="bg-[#0A3B2E] border-b border-[#126D4A]/60 py-2.5 px-4 text-center text-xs sm:text-[13px] font-medium text-[#CDEBC5]">
+        <span className="inline-flex flex-wrap items-center justify-center gap-x-2 gap-y-1">
+          <span><strong className="text-white font-semibold">Vita4Me 2.0:</strong> Tradução instantânea de exames laboratoriais e prontuário integrado com 7 dias grátis.</span>
           {user ? (
             <button 
               onClick={onEnterApp}
-              className="underline text-[#7AC943] hover:text-white font-bold ml-1 cursor-pointer transition"
+              className="underline underline-offset-4 text-[#7AC943] hover:text-white font-semibold cursor-pointer transition-colors duration-150"
             >
               Acessar Meu Prontuário &rarr;
             </button>
           ) : (
             <button 
               onClick={onOpenBillingModal}
-              className="underline text-white hover:text-[#7AC943] font-bold ml-1 cursor-pointer transition"
+              className="underline underline-offset-4 text-white hover:text-[#7AC943] font-semibold cursor-pointer transition-colors duration-150"
             >
               Começar 7 Dias Grátis &rarr;
             </button>
@@ -179,56 +178,56 @@ export const LandingPageView: React.FC<LandingPageViewProps> = ({
       </div>
 
       {/* 2. Floating Sticky Navbar */}
-      <header className={`sticky top-0 z-50 transition-all duration-300 ${
+      <header className={`sticky top-0 z-50 transition-[background-color,border-color,box-shadow] duration-200 ${
         isScrolled 
-          ? "bg-[#0A3B2E]/95 backdrop-blur-xl shadow-xl shadow-black/50 border-b border-[#126D4A]" 
-          : "bg-[#0A3B2E]/85 backdrop-blur-md border-b border-[#126D4A]/40"
+          ? "bg-[#061F18]/95 backdrop-blur-xl shadow-lg shadow-black/35 border-b border-[#126D4A]/80" 
+          : "bg-[#061F18]/80 backdrop-blur-md border-b border-transparent"
       }`}>
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-20 flex items-center justify-between">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-20 flex items-center justify-between gap-4">
           
           {/* Brand Logo */}
-          <div className="flex items-center gap-3 cursor-pointer" onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}>
+          <div className="flex items-center gap-3 cursor-pointer shrink-0" onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}>
             <img
               src="/logo-icon-transparent.png"
               alt="Vita4Me Logo"
-              className="h-10 w-auto object-contain hover:scale-105 transition-transform"
+              className="h-10 w-auto object-contain transition-transform duration-200 hover:scale-105"
             />
             <div className="flex flex-col">
-              <span className="text-xl font-black tracking-tight text-white flex items-center leading-none">
+              <span className="text-[22px] font-black tracking-tight text-white flex items-center leading-none">
                 vita<span className="text-[#7AC943] font-extrabold">4</span>me
               </span>
-              <span className="text-[10px] text-[#CDEBC5] font-medium tracking-wide">
+              <span className="text-[11px] text-[#CDEBC5]/90 font-medium tracking-wide mt-0.5">
                 Saúde Inteligente
               </span>
             </div>
           </div>
 
           {/* Center Navigation */}
-          <nav className="hidden md:flex items-center gap-8 text-xs font-semibold text-[#CDEBC5]">
-            <a href="#como-funciona" className="hover:text-[#7AC943] transition">Como Funciona</a>
-            <a href="#tradutor-ia" className="hover:text-[#7AC943] transition">Tradutor de Exames</a>
-            <a href="#dossie-medico" className="hover:text-[#7AC943] transition">Dossiê Médico</a>
-            <a href="#planos" className="hover:text-[#7AC943] transition">Planos</a>
-            <a href="#seguranca" className="hover:text-[#7AC943] transition">Segurança & LGPD</a>
-            <a href="#faq" className="hover:text-[#7AC943] transition">FAQ</a>
+          <nav aria-label="Navegação da página inicial" className="hidden lg:flex items-center gap-7 text-sm font-medium text-[#CDEBC5] whitespace-nowrap">
+            <a href="#como-funciona" className="hover:text-white transition-colors duration-150">Como funciona</a>
+            <a href="#tradutor-ia" className="hover:text-white transition-colors duration-150">Tradutor de exames</a>
+            <a href="#dossie-medico" className="hover:text-white transition-colors duration-150">Dossiê médico</a>
+            <a href="#planos" className="hover:text-white transition-colors duration-150">Planos</a>
+            <a href="#seguranca" className="hover:text-white transition-colors duration-150">Segurança & LGPD</a>
+            <a href="#faq" className="hover:text-white transition-colors duration-150">FAQ</a>
           </nav>
 
           {/* Action Buttons */}
-          <div className="flex items-center gap-2 sm:gap-3">
+          <div className="flex items-center gap-2 sm:gap-3 shrink-0">
             <LanguageSelector variant="dropdown" />
 
             {user ? (
               <>
                 <button
                   onClick={onEnterApp}
-                  className="px-4 py-2 rounded-xl text-xs font-bold text-[#0A3B2E] bg-[#7AC943] hover:bg-[#96DC63] transition-all hover:scale-105 shadow-md shadow-[#7AC943]/20 cursor-pointer flex items-center gap-1.5"
+                  className="px-4 py-2.5 rounded-xl text-[13px] font-bold text-[#06241B] bg-[#7AC943] hover:bg-[#8DD957] transition-[background-color,transform] duration-150 cursor-pointer flex items-center gap-1.5"
                 >
                   <span>Meu Prontuário</span>
                   <ArrowRight className="w-3.5 h-3.5" />
                 </button>
                 <button
                   onClick={onOpenBillingModal}
-                  className="hidden sm:flex px-4 py-2 rounded-xl text-xs font-semibold text-[#CDEBC5] hover:text-white hover:bg-white/5 border border-[#126D4A] transition cursor-pointer"
+                  className="hidden sm:flex px-4 py-2.5 rounded-xl text-[13px] font-semibold text-[#CDEBC5] hover:text-white hover:bg-white/5 border border-[#126D4A] transition-colors duration-150 cursor-pointer"
                 >
                   {dictionary.nav.pricing}
                 </button>
@@ -237,13 +236,13 @@ export const LandingPageView: React.FC<LandingPageViewProps> = ({
               <>
                 <button
                   onClick={onOpenAuthModal}
-                  className="px-3 sm:px-4 py-2 rounded-xl text-xs font-bold text-white hover:text-[#7AC943] hover:bg-white/5 transition cursor-pointer"
+                  className="px-3 sm:px-4 py-2.5 rounded-xl text-[13px] font-semibold text-white hover:text-[#7AC943] hover:bg-white/5 transition-colors duration-150 cursor-pointer"
                 >
                   {dictionary.nav.login}
                 </button>
                 <button
                   onClick={onOpenBillingModal}
-                  className="px-4 sm:px-5 py-2.5 rounded-xl bg-gradient-to-r from-[#126D4A] to-[#7AC943] hover:from-[#126D4A] hover:to-[#96DC63] text-[#0A3B2E] font-black text-xs shadow-lg shadow-[#7AC943]/20 transition-all hover:scale-[1.03] cursor-pointer flex items-center gap-1.5"
+                  className="px-4 sm:px-5 py-2.5 rounded-xl bg-[#7AC943] hover:bg-[#8DD957] text-[#06241B] font-bold text-[13px] shadow-md shadow-black/20 transition-[background-color,transform] duration-150 cursor-pointer flex items-center gap-1.5"
                 >
                   <span>{dictionary.landing.ctaPrimary}</span>
                   <ArrowRight className="w-3.5 h-3.5" />
@@ -255,28 +254,23 @@ export const LandingPageView: React.FC<LandingPageViewProps> = ({
       </header>
 
       {/* 3. Hero Section (Above the Fold) */}
-      <section className="relative pt-16 pb-24 overflow-hidden">
-        {/* Background Static V4M Brand Watermark Grande (Posicionado mais para cima) */}
+      <section className="relative pt-14 sm:pt-20 pb-20 sm:pb-24 overflow-hidden">
+        {/* Background Static V4M Brand Watermark Grande */}
         <div className="absolute -top-10 sm:-top-16 lg:-top-24 left-1/2 -translate-x-1/2 w-full max-w-7xl h-[650px] sm:h-[800px] pointer-events-none select-none z-0 flex items-start justify-center overflow-visible">
           <img
             src="/logo-icon-transparent.png"
-            alt="Vita4Me V4M Logo Background"
-            className="w-[750px] sm:w-[1050px] md:w-[1250px] lg:w-[1450px] max-w-none opacity-[0.11] sm:opacity-[0.13] object-contain"
+            alt=""
+            aria-hidden="true"
+            className="w-[750px] sm:w-[1050px] md:w-[1250px] lg:w-[1450px] max-w-none opacity-[0.07] sm:opacity-[0.09] object-contain"
           />
         </div>
 
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 relative z-10 text-center space-y-8">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 relative z-10 text-center space-y-6 sm:space-y-8">
           
-          {/* Badge */}
-          <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-[#0A3B2E] border border-[#7AC943]/40 text-[#7AC943] text-xs font-bold shadow-inner">
-            <ShieldCheck className="w-4 h-4 text-[#7AC943]" />
-            <span>{dictionary.landing.badge}</span>
-          </div>
-
           {/* Main Headline */}
-          <h1 className="text-4xl sm:text-5xl lg:text-6xl font-black tracking-tight text-white max-w-4xl mx-auto leading-[1.12]">
+          <h1 className="text-4xl sm:text-5xl lg:text-[64px] font-extrabold tracking-[-0.03em] text-white max-w-4xl mx-auto leading-[1.06]">
             {dictionary.landing.heroTitle}{" "}
-            <span className="bg-gradient-to-r from-[#7AC943] via-[#CDEBC5] to-[#7AC943] bg-clip-text text-transparent">
+            <span className="text-[#7AC943]">
               {dictionary.landing.heroHighlight}
             </span>
           </h1>
@@ -287,19 +281,19 @@ export const LandingPageView: React.FC<LandingPageViewProps> = ({
           </p>
 
           {/* CTA Buttons */}
-          <div className="flex flex-col sm:flex-row items-center justify-center gap-4 pt-2">
+          <div className="flex flex-col sm:flex-row items-center justify-center gap-3.5 pt-2">
             {user ? (
               <>
                 <button
                   onClick={onEnterApp}
-                  className="w-full sm:w-auto px-8 py-4 rounded-2xl bg-gradient-to-r from-[#7AC943] to-[#96DC63] hover:from-[#96DC63] hover:to-[#7AC943] text-[#0A3B2E] font-black text-sm shadow-xl shadow-[#7AC943]/25 transition-all hover:scale-105 cursor-pointer flex items-center justify-center gap-2"
+                  className="w-full sm:w-auto px-8 py-4 rounded-2xl bg-[#7AC943] hover:bg-[#8DD957] text-[#06241B] font-bold text-sm shadow-lg shadow-black/25 transition-[background-color,transform] duration-150 hover:-translate-y-0.5 cursor-pointer flex items-center justify-center gap-2"
                 >
                   <span>Meu Prontuário</span>
                   <ArrowRight className="w-4 h-4" />
                 </button>
                 <button
                   onClick={onOpenBillingModal}
-                  className="w-full sm:w-auto px-7 py-4 rounded-2xl bg-[#0A3B2E] hover:bg-[#126D4A]/60 border border-[#126D4A] hover:border-[#7AC943]/60 text-white font-bold text-sm shadow-md transition-all cursor-pointer flex items-center justify-center gap-2"
+                  className="w-full sm:w-auto px-7 py-4 rounded-2xl bg-[#0A3B2E] hover:bg-[#126D4A]/60 border border-[#126D4A] hover:border-[#7AC943]/60 text-white font-semibold text-sm transition-colors duration-150 cursor-pointer flex items-center justify-center gap-2"
                 >
                   <span>{dictionary.nav.pricing}</span>
                 </button>
@@ -311,7 +305,7 @@ export const LandingPageView: React.FC<LandingPageViewProps> = ({
                     trackEvent("cta_clicked", { cta_id: "hero_start_trial", source_surface: "landing" });
                     onOpenBillingModal();
                   }}
-                  className="w-full sm:w-auto px-8 py-4 rounded-2xl bg-gradient-to-r from-[#7AC943] to-[#96DC63] hover:from-[#96DC63] hover:to-[#7AC943] text-[#0A3B2E] font-black text-sm shadow-xl shadow-[#7AC943]/25 transition-all hover:scale-105 cursor-pointer flex items-center justify-center gap-2"
+                  className="w-full sm:w-auto px-8 py-4 rounded-2xl bg-[#7AC943] hover:bg-[#8DD957] text-[#06241B] font-bold text-sm shadow-lg shadow-black/25 transition-[background-color,transform] duration-150 hover:-translate-y-0.5 cursor-pointer flex items-center justify-center gap-2"
                 >
                   <span>{dictionary.landing.ctaPrimary}</span>
                   <ArrowRight className="w-4 h-4" />
@@ -322,7 +316,7 @@ export const LandingPageView: React.FC<LandingPageViewProps> = ({
                     trackEvent("cta_clicked", { cta_id: "hero_login", source_surface: "landing" });
                     onOpenAuthModal();
                   }}
-                  className="w-full sm:w-auto px-7 py-4 rounded-2xl bg-[#0A3B2E] hover:bg-[#126D4A]/60 border border-[#126D4A] hover:border-[#7AC943]/60 text-white font-bold text-sm shadow-md transition-all cursor-pointer flex items-center justify-center gap-2"
+                  className="w-full sm:w-auto px-7 py-4 rounded-2xl bg-[#0A3B2E] hover:bg-[#126D4A]/60 border border-[#126D4A] hover:border-[#7AC943]/60 text-white font-semibold text-sm transition-colors duration-150 cursor-pointer flex items-center justify-center gap-2"
                 >
                   <Lock className="w-4 h-4 text-[#7AC943]" />
                   <span>{dictionary.nav.login}</span>
@@ -332,7 +326,7 @@ export const LandingPageView: React.FC<LandingPageViewProps> = ({
           </div>
 
           {/* Trust Indicators */}
-          <div className="pt-4 flex flex-wrap items-center justify-center gap-6 sm:gap-10 text-xs text-[#CDEBC5]/80 font-medium">
+          <div className="pt-2 flex flex-wrap items-center justify-center gap-x-8 gap-y-3 text-[13px] text-[#CDEBC5]/90 font-medium">
             <div className="flex items-center gap-2">
               <ShieldCheck className="w-4 h-4 text-[#7AC943]" />
               <span>Dados protegidos com criptografia</span>
@@ -348,24 +342,21 @@ export const LandingPageView: React.FC<LandingPageViewProps> = ({
           </div>
 
           {/* 4. Interactive Hero Feature Showcase: Before & After Translation Simulator */}
-          <div id="tradutor-ia" className="pt-10 max-w-5xl mx-auto">
-            <div className="bg-[#0A3B2E]/90 border border-[#126D4A] rounded-3xl p-6 sm:p-8 shadow-2xl backdrop-blur-xl space-y-6 text-left">
+          <div id="tradutor-ia" className="pt-8 max-w-5xl mx-auto">
+            <div className="bg-[#0A3B2E]/95 border border-[#126D4A] rounded-3xl p-6 sm:p-8 shadow-2xl shadow-black/30 space-y-6 text-left">
               
               {/* Simulator Header */}
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-[#126D4A] pb-4">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-[#126D4A]/80 pb-4">
                 <div className="flex items-center gap-3">
-                  <div className="w-10 h-10 rounded-2xl bg-[#126D4A] border border-[#7AC943]/30 flex items-center justify-center text-[#7AC943] shadow-md">
+                  <div className="w-10 h-10 rounded-2xl bg-[#126D4A] border border-[#7AC943]/30 flex items-center justify-center text-[#7AC943] shrink-0">
                     <Activity className="w-5 h-5" />
                   </div>
                   <div>
-                    <h2 className="text-base font-bold text-white flex items-center gap-2">
+                    <h2 className="text-base sm:text-lg font-bold text-white tracking-tight">
                       Simulador Interativo Vita4Me
-                      <span className="px-2 py-0.5 rounded text-[10px] font-extrabold bg-[#7AC943]/20 text-[#7AC943] border border-[#7AC943]/30">
-                        SISTEMA ATIVO
-                      </span>
                     </h2>
-                    <p className="text-xs text-[#CDEBC5]">
-                      Escolha um exame abaixo para ver como o sistema traduz jargões médicos instantaneamente:
+                    <p className="text-[13px] text-[#CDEBC5]">
+                      Escolha um exame abaixo para ver como o sistema traduz termos médicos em linguagem clara:
                     </p>
                   </div>
                 </div>
@@ -662,43 +653,43 @@ export const LandingPageView: React.FC<LandingPageViewProps> = ({
               return (
                 <div
                   key={plan.id}
-                  className={`rounded-3xl p-8 sm:p-10 flex flex-col justify-between transition-all duration-200 relative ${
+                  className={`rounded-3xl p-7 sm:p-9 flex flex-col justify-between transition-[border-color,box-shadow] duration-200 relative ${
                     isPopular
-                      ? "bg-gradient-to-b from-[#0A3B2E] via-[#0A3B2E] to-[#126D4A]/50 border-2 border-[#7AC943] shadow-2xl scale-[1.02]"
-                      : "bg-[#0A3B2E]/60 border border-[#126D4A] hover:border-[#7AC943]/50"
+                      ? "bg-[#0A3B2E] border-2 border-[#7AC943] shadow-xl shadow-black/30"
+                      : "bg-[#0A3B2E]/65 border border-[#126D4A] hover:border-[#7AC943]/50"
                   }`}
                 >
                   {plan.badge && (
-                    <div className="absolute -top-3.5 left-1/2 -translate-x-1/2 px-4 py-1 rounded-full bg-[#7AC943] text-[#0A3B2E] font-black text-[11px] shadow-md uppercase tracking-wider whitespace-nowrap">
+                    <div className="absolute -top-3.5 left-1/2 -translate-x-1/2 px-4 py-1 rounded-full bg-[#7AC943] text-[#06241B] font-bold text-xs shadow-sm whitespace-nowrap">
                       {plan.badge}
                     </div>
                   )}
 
                   <div className="space-y-6">
                     <div>
-                      <div className="flex items-center justify-between">
-                        <h3 className="text-2xl font-black text-white">{plan.name}</h3>
+                      <div className="flex items-center justify-between gap-2">
+                        <h3 className="text-2xl font-extrabold text-white tracking-tight">{plan.name}</h3>
                         {plan.subBadge && (
-                          <span className="text-[11px] font-bold px-2.5 py-1 rounded-lg bg-[#126D4A] text-[#CDEBC5]">
+                          <span className="text-xs font-semibold px-2.5 py-1 rounded-lg bg-[#126D4A] text-[#CDEBC5]">
                             {plan.subBadge}
                           </span>
                         )}
                       </div>
-                      <p className="text-xs text-[#CDEBC5] mt-1.5 min-h-[32px] leading-relaxed">
+                      <p className="text-sm text-[#CDEBC5] mt-2 leading-relaxed">
                         {plan.description}
                       </p>
                     </div>
 
                     {/* Price Tag */}
-                    <div className="pb-4 border-b border-[#126D4A]">
+                    <div className="pb-5 border-b border-[#126D4A]">
                       {billingInterval === "yearly" ? (
-                        <div className="space-y-1">
+                        <div className="space-y-1.5">
                           {/* Valor cheio anual riscado + Economia */}
                           <div className="flex items-center gap-2 flex-wrap">
-                            <span className="text-xs text-[#CDEBC5]/60 line-through font-mono">
+                            <span className="text-xs text-[#CDEBC5]/70 line-through tabular-nums">
                               De {currency} {formatVal(annualOriginal)}/ano
                             </span>
-                            <span className="text-[10px] font-black px-2 py-0.5 rounded-md bg-[#7AC943]/20 text-[#7AC943] border border-[#7AC943]/30">
+                            <span className="text-xs font-bold px-2 py-0.5 rounded-md bg-[#7AC943]/15 text-[#7AC943]">
                               Economize {currency} {formatVal(savings)}/ano
                             </span>
                           </div>
@@ -706,47 +697,47 @@ export const LandingPageView: React.FC<LandingPageViewProps> = ({
                           {/* Valor anual com desconto em destaque */}
                           <div className="flex items-baseline gap-1.5 flex-wrap">
                             <div className="flex items-baseline gap-1">
-                              <span className="text-sm font-bold text-[#CDEBC5]">{currency}</span>
-                              <span className="text-4xl font-black text-white font-mono">
+                              <span className="text-sm font-semibold text-[#CDEBC5]">{currency}</span>
+                              <span className="text-4xl font-extrabold text-white tabular-nums tracking-tight">
                                 {formatVal(annualTotal)}
                               </span>
-                              <span className="text-xs text-[#CDEBC5]">/ano</span>
+                              <span className="text-sm text-[#CDEBC5]">/ano</span>
                             </div>
-                            <span className="text-xs font-bold text-[#7AC943]">
+                            <span className="text-xs font-semibold text-[#7AC943] tabular-nums">
                               (equivale a {currency} {formatVal(yearlyEquivVal)}/mês)
                             </span>
                           </div>
 
-                          <span className="text-[11px] text-[#7AC943] font-bold block">
+                          <span className="text-xs text-[#7AC943] font-semibold block">
                             {dictionary.landing.billedAnnually}
                           </span>
                         </div>
                       ) : (
                         <div className="space-y-1">
                           <div className="flex items-baseline gap-1">
-                            <span className="text-sm font-bold text-[#CDEBC5]">{currency}</span>
-                            <span className="text-4xl font-black text-white font-mono">{formatVal(monthlyVal)}</span>
-                            <span className="text-xs text-[#CDEBC5]">/mês</span>
+                            <span className="text-sm font-semibold text-[#CDEBC5]">{currency}</span>
+                            <span className="text-4xl font-extrabold text-white tabular-nums tracking-tight">{formatVal(monthlyVal)}</span>
+                            <span className="text-sm text-[#CDEBC5]">/mês</span>
                           </div>
-                          <span className="text-[11px] text-[#CDEBC5]/70 block">
+                          <span className="text-xs text-[#CDEBC5]/80 block">
                             {dictionary.landing.billedMonthly}
                           </span>
                         </div>
                       )}
 
-                      <div className="mt-2.5 inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-[#7AC943]/15 border border-[#7AC943]/30 text-[#7AC943] text-xs font-bold">
-                        <CheckCircle2 className="w-3.5 h-3.5" />
+                      <p className="mt-3 flex items-center gap-1.5 text-xs font-semibold text-[#7AC943]">
+                        <CheckCircle2 className="w-4 h-4 shrink-0" />
                         <span>7 dias de teste gratuito incluso</span>
-                      </div>
+                      </p>
                     </div>
 
                     {/* Quota highlights */}
-                    <div className="space-y-2 text-xs">
-                      <div className="flex items-center gap-2 text-white font-semibold">
+                    <div className="space-y-2.5 text-sm">
+                      <div className="flex items-center gap-2.5 text-white font-semibold">
                         <Activity className="w-4 h-4 text-[#7AC943] shrink-0" />
                         <span>{plan.aiQuotaDescription}</span>
                       </div>
-                      <div className="flex items-center gap-2 text-[#CDEBC5]">
+                      <div className="flex items-center gap-2.5 text-[#CDEBC5]">
                         <Lock className="w-4 h-4 text-[#7AC943] shrink-0" />
                         <span>{plan.storageDescription}</span>
                       </div>
@@ -754,11 +745,11 @@ export const LandingPageView: React.FC<LandingPageViewProps> = ({
 
                     {/* Features List */}
                     <div className="space-y-2.5 pt-2">
-                      <span className="text-[11px] font-bold text-[#CDEBC5] uppercase tracking-wider block">
+                      <span className="text-xs font-semibold text-[#CDEBC5] block">
                         O que está incluso:
                       </span>
                       {plan.features.map((feature, i) => (
-                        <div key={i} className="flex items-start gap-2.5 text-xs text-white">
+                        <div key={i} className="flex items-start gap-2.5 text-sm text-white/95">
                           <Check className="w-4 h-4 text-[#7AC943] shrink-0 mt-0.5" />
                           <span className="leading-snug">{feature}</span>
                         </div>
@@ -769,10 +760,10 @@ export const LandingPageView: React.FC<LandingPageViewProps> = ({
                   <div className="pt-8">
                     <button
                       onClick={onOpenBillingModal}
-                      className={`w-full py-4 rounded-2xl font-black text-xs transition cursor-pointer flex items-center justify-center gap-2 ${
+                      className={`w-full py-4 rounded-2xl font-bold text-sm transition-[background-color,color,transform] duration-150 cursor-pointer flex items-center justify-center gap-2 ${
                         isPopular
-                          ? "bg-[#7AC943] hover:bg-[#96DC63] text-[#0A3B2E] shadow-lg shadow-[#7AC943]/20 hover:scale-[1.02]"
-                          : "bg-[#126D4A] hover:bg-[#7AC943] text-white hover:text-[#0A3B2E]"
+                          ? "bg-[#7AC943] hover:bg-[#8DD957] text-[#06241B] shadow-md shadow-black/20"
+                          : "bg-[#126D4A] hover:bg-[#7AC943] text-white hover:text-[#06241B]"
                       }`}
                     >
                       <span>{dictionary.landing.ctaPrimary}</span>
@@ -789,13 +780,10 @@ export const LandingPageView: React.FC<LandingPageViewProps> = ({
       </section>
 
       {/* 8. FAQ Section */}
-      <section id="faq" className="py-24 max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 space-y-12">
+      <section id="faq" className="py-20 sm:py-24 max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 space-y-10">
         
-        <div className="text-center space-y-3">
-          <span className="text-xs font-mono font-bold text-[#7AC943] uppercase tracking-widest block">
-            PERGUNTAS FREQUENTES
-          </span>
-          <h2 className="text-3xl font-black text-white tracking-tight">
+        <div className="text-center space-y-2">
+          <h2 className="text-3xl sm:text-4xl font-extrabold text-white tracking-tight">
             Tire suas dúvidas sobre o Vita4Me
           </h2>
           <p className="text-xs sm:text-sm text-[#CDEBC5]">
