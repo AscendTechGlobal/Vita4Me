@@ -869,7 +869,7 @@ export const LandingPageView: React.FC<LandingPageViewProps> = ({
             )}
           </div>
           <p className="text-[11px] text-[#CDEBC5]/70">
-            {user ? "Acesso ilimitado ao seu prontuário e assistente de saúde." : "Cancele a qualquer momento durante os 7 dias sem cobrança."}
+            {user ? "Acesso completo aos recursos do seu plano e prontuário (sujeito à Política de Uso Justo)." : "Cancele a qualquer momento durante os 7 dias sem cobrança."}
           </p>
         </div>
       </section>

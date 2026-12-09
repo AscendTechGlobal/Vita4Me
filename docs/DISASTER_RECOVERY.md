@@ -1,3 +1,6 @@
+> **[LEGACY / OUTDATED]** Este runbook de DR anterior ainda referencia `vita4me.app`, Vercel/Railway e omite Asaas, Cloud Run e tabelas recentes.  
+> **Fonte de Verdade Atual:** Consulte [`docs/VITA4ME_SAAS_TECHNICAL_BLUEPRINT.md`](./VITA4ME_SAAS_TECHNICAL_BLUEPRINT.md).
+
 # 🛡️ Vita4Me — Plano de Backup, Disaster Recovery (DR) & Continuidade Operacional
 
 > **Objetivo Operacional:** Garantir que o Vita4Me possa ser restaurado de maneira rápida, previsível e sem perda permanente de dados em caso de falha de infraestrutura, exclusão acidental, corrupção de banco de dados, deploy defeituoso ou indisponibilidade de provedores externos.

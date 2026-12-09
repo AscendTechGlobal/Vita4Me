@@ -20,6 +20,7 @@ import {
 } from "../lib/healthStorage";
 import { LabExam, HealthIndicator, Medication, HealthRecord, FamilyMember, DailyHabit } from "../types";
 import { syncAuthenticatedAnalyticsContext, trackEvent } from "../analytics/analytics";
+import { bindAuthenticatedReferralFromCookie } from "../lib/referrals";
 import { supabase, isSupabaseConfigured, getAuthHeaders } from "../lib/supabase";
 import { LegalDocumentsModal, LegalTab, LEGAL_DOCUMENT_VERSION } from "../components/LegalDocumentsModal";
 
@@ -90,6 +91,7 @@ export const AppLayout: React.FC = () => {
       });
 
       void syncAuthenticatedAnalyticsContext();
+      void bindAuthenticatedReferralFromCookie();
 
       // Conversão real somente após confirmação de webhook/banco no backend (nunca por ?checkout_success=true)
       (async () => {

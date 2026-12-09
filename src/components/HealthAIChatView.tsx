@@ -349,10 +349,10 @@ export const HealthAIChatView: React.FC<HealthAIChatViewProps> = ({
           <div className="p-4 bg-emerald-50/80 dark:bg-[#16221b] border border-emerald-200 dark:border-emerald-800/60 rounded-2xl flex flex-col sm:flex-row items-center justify-between gap-3 text-xs shadow-xs">
             <div className="space-y-0.5 text-center sm:text-left">
               <strong className="text-emerald-900 dark:text-emerald-200 font-bold block text-sm">
-                Desbloqueie o Assistente Clínico Ilimitado
+                Desbloqueie o Assistente de Saúde com IA
               </strong>
               <p className="text-emerald-700 dark:text-emerald-400 text-xs">
-                Tenha acesso total a laudos, comparativos e inteligência médica contínua.
+                Tenha acesso ao assistente conectado aos seus laudos e histórico (sujeito à Política de Uso Justo).
               </p>
             </div>
             <button

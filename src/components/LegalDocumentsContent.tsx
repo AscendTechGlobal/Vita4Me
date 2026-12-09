@@ -1,52 +1,14 @@
 import React from "react";
 import { ShieldCheck, Cookie, Stethoscope } from "lucide-react";
 import { openCookiePreferencesModal } from "../analytics/consent";
+import {
+  LEGAL_DOCUMENT_META,
+  type LegalDocumentMeta,
+  type PublicLegalDocumentId,
+} from "../lib/seoRoutes";
 
-export type PublicLegalDocumentId = "privacidade" | "termos" | "cookies";
+export { LEGAL_DOCUMENT_META, type LegalDocumentMeta, type PublicLegalDocumentId };
 export type LegalTab = PublicLegalDocumentId | "consentimento";
-
-export interface LegalDocumentMeta {
-  id: PublicLegalDocumentId;
-  path: string;
-  canonicalUrl: string;
-  title: string;
-  heading: string;
-  tabLabel: string;
-  description: string;
-}
-
-export const LEGAL_DOCUMENT_META: Record<PublicLegalDocumentId, LegalDocumentMeta> = {
-  privacidade: {
-    id: "privacidade",
-    path: "/privacidade",
-    canonicalUrl: "https://vita4me.com/privacidade",
-    title: "Política de Privacidade (LGPD) | Vita4Me",
-    heading: "Política de Privacidade",
-    tabLabel: "Política de Privacidade (LGPD)",
-    description:
-      "Política de Privacidade e conformidade com a LGPD (Lei nº 13.709/2018) para tratamento de dados pessoais e sensíveis de saúde no Vita4Me.",
-  },
-  termos: {
-    id: "termos",
-    path: "/termos",
-    canonicalUrl: "https://vita4me.com/termos",
-    title: "Termos de Uso | Vita4Me",
-    heading: "Termos de Uso",
-    tabLabel: "Termos de Uso",
-    description:
-      "Termos de Uso, isenção de responsabilidade médica, planos, assinaturas e política de uso justo da plataforma Vita4Me.",
-  },
-  cookies: {
-    id: "cookies",
-    path: "/cookies",
-    canonicalUrl: "https://vita4me.com/cookies",
-    title: "Política de Cookies | Vita4Me",
-    heading: "Política de Cookies",
-    tabLabel: "Política de Cookies",
-    description:
-      "Política de Cookies, tokens essenciais de autenticação e armazenamento local utilizados pelo Vita4Me.",
-  },
-};
 
 function sanitizeConfiguredValue(rawValue: unknown): string | null {
   if (typeof rawValue !== "string") return null;

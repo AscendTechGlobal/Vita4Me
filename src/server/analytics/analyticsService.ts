@@ -183,7 +183,13 @@ export async function claimConfirmedConversionsForUser(
       .select("id, event_name, event_id, properties")
       .eq("user_id", userId)
       .in("source", ["stripe_webhook", "asaas_webhook"])
-      .in("event_name", ["trial_started", "subscription_started", "subscription_cancelled"])
+      .in("event_name", [
+        "trial_started",
+        "subscription_started",
+        "subscription_cancelled",
+        "referral_trial_started",
+        "referral_conversion",
+      ])
       .is("client_dispatched_at", null)
       .order("created_at", { ascending: true })
       .limit(10);

@@ -11,10 +11,12 @@ import {
   Settings,
   ShieldCheck,
   Crown,
-  X
+  X,
+  Users2
 } from "lucide-react";
 import { useAuth } from "../contexts/AuthContext";
 import { useLanguage } from "../contexts/LanguageContext";
+import { getAuthHeaders } from "../lib/apiClient";
 
 export type ActiveTab =
   | "overview"
@@ -24,7 +26,8 @@ export type ActiveTab =
   | "medications"
   | "habits"
   | "chat"
-  | "settings";
+  | "settings"
+  | "admin";
 
 export interface NavItemConfig {
   id: ActiveTab;
@@ -56,6 +59,33 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const navigate = useNavigate();
 
   const isSubscribed = profile?.subscription_status === "active";
+  const [serverAdminVerified, setServerAdminVerified] = React.useState(false);
+
+  React.useEffect(() => {
+    let mounted = true;
+    (async () => {
+      try {
+        const headers = await getAuthHeaders();
+        if (!headers.Authorization) {
+          if (mounted) setServerAdminVerified(false);
+          return;
+        }
+        const res = await fetch("/api/admin/referrals/me", {
+          headers,
+          credentials: "same-origin",
+        });
+        const json = await res.json().catch(() => ({}));
+        if (mounted) {
+          setServerAdminVerified(Boolean(res.ok && json.isAdmin === true));
+        }
+      } catch {
+        if (mounted) setServerAdminVerified(false);
+      }
+    })();
+    return () => {
+      mounted = false;
+    };
+  }, [profile?.id]);
 
   const navItems: NavItemConfig[] = [
     { id: "overview", label: dictionary.nav.overview, path: "/app", icon: LayoutDashboard },
@@ -66,6 +96,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
     { id: "habits", label: dictionary.nav.habits, path: "/app/rotina", icon: Droplet },
     { id: "chat", label: dictionary.nav.aiAssistant, path: "/app/assistente", icon: MessageSquare, isNew: true },
     { id: "settings", label: dictionary.nav.settings, path: "/app/configuracoes", icon: Settings },
+    ...(serverAdminVerified
+      ? [{ id: "admin" as ActiveTab, label: "Parceiros (Referral)", path: "/admin/partners", icon: Users2 }]
+      : []),
   ];
 
   const isItemActive = (item: NavItemConfig) => {

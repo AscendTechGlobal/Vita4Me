@@ -40,6 +40,7 @@ export interface UserProfile {
   reminder_6_sent?: boolean;
   ai_credits?: number;
   onboarding_completed?: boolean;
+  is_admin?: boolean;
   created_at: string;
   updated_at: string;
 }

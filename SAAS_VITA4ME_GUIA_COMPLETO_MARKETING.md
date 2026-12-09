@@ -1,3 +1,6 @@
+> **[LEGACY / OUTDATED — Playbook v2.0]** Este rascunho antigo contém claims obsoletos ("IA ilimitada", "milhares de pacientes", "100% seguro") que **NÃO devem ser utilizados**.  
+> **Fonte de Verdade Atual:** Consulte [`docs/VITA4ME_PRODUCT_MARKETING_MASTER.md`](./docs/VITA4ME_PRODUCT_MARKETING_MASTER.md).
+
 # 🏥 VITA4ME — MASTER PLAYBOOK & GUIA DEFINITIVO DO SAAS
 > **Documento Estratégico de Produto, Funcionalidades, Público-Alvo, Proposta de Valor e Matriz de Conteúdo para Redes Sociais**
 > *Versão: 2.0 • Atualizado para Campanhas Orgânicas, Tráfego Pago e Produção de Conteúdo*

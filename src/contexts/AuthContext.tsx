@@ -223,13 +223,17 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
     // Cadastro validado server-side (valida senha, consentimentos obrigatórios e cria registro de auditoria)
     try {
+      const { getActiveUtmContext } = await import("../analytics/attribution");
+      const utms = getActiveUtmContext();
       const regRes = await fetch("/api/auth/register", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
+        credentials: "same-origin",
         body: JSON.stringify({
           email: cleanEmail,
           password,
           fullName: cleanName,
+          utms,
           consents: {
             termsAccepted: consents.termsAccepted,
             privacyAccepted: consents.privacyAccepted,
@@ -241,6 +245,14 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const regData = await regRes.json().catch(() => ({}));
 
       if (regRes.ok && regData.success) {
+        if (regData.referralAttributed && regData.referralCode) {
+          const { trackEvent } = await import("../analytics/analytics");
+          trackEvent("referral_signup", {
+            referral_code: regData.referralCode,
+            attribution_model: "first_referrer_wins",
+            provider: "email_password",
+          });
+        }
         // Autenticar imediatamente a sessão recém-criada
         await supabase.auth.signInWithPassword({
           email: cleanEmail,

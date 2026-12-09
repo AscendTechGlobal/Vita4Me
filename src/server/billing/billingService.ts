@@ -16,6 +16,7 @@ import {
   sendTrialWelcomeEmail,
 } from "../../lib/emailService.js";
 import { recordProductAnalyticsEvent } from "../analytics/analyticsService.js";
+import { getServerReferralService } from "../referrals/referralFactory.js";
 
 export class BillingService {
   private supabase: SupabaseClient | null = null;
@@ -351,6 +352,16 @@ export class BillingService {
       source: "asaas_webhook",
     });
 
+    const referralService = getServerReferralService(this.supabase);
+    if (referralService) {
+      await referralService.markTrialStarted({
+        userId: params.userId,
+        provider: "asaas",
+        planTier: params.planId,
+        subscriptionId: sub.subscriptionId,
+      }).catch((e) => console.warn("⚠️ [Referrals] Aviso em markTrialStarted Asaas:", e));
+    }
+
     // 5. Enviar E-mail Transacional de Boas-Vindas ao Trial
     sendTrialWelcomeEmail({
       email: params.userEmail,
@@ -637,6 +648,22 @@ export class BillingService {
               source: "asaas_webhook",
             });
 
+            if (payment?.id && typeof payment?.value === "number" && payment.value > 0) {
+              const referralService = getServerReferralService(this.supabase);
+              if (referralService) {
+                await referralService.recordConfirmedPayment({
+                  userId,
+                  paymentProvider: "asaas",
+                  providerPaymentId: payment.id,
+                  providerEventId: eventId,
+                  subscriptionId: payment.subscription || null,
+                  planTier: resolvedPlan,
+                  grossAmount: payment.value,
+                  currency: "BRL",
+                }).catch((e) => console.warn("⚠️ [Referrals] Aviso em recordConfirmedPayment Asaas:", e));
+              }
+            }
+
             // Disparar e-mail de confirmação
             const { data: userProfile } = await this.supabase
               .from("profiles")
@@ -670,9 +697,44 @@ export class BillingService {
           break;
         }
 
+        case "PAYMENT_PARTIALLY_REFUNDED": {
+          if (this.supabase && payment?.id) {
+            const referralService = getServerReferralService(this.supabase);
+            if (referralService) {
+              await referralService.reverseCommissionForPayment({
+                paymentProvider: "asaas",
+                providerPaymentId: payment.id,
+                refundedAmount: typeof payment.refundedValue === "number" ? payment.refundedValue : payment.value,
+                reason: "asaas_partial_refund",
+                reference: eventId,
+              }).catch((e) => console.warn("⚠️ [Referrals] Aviso em estorno parcial Asaas:", e));
+            }
+          }
+          break;
+        }
+
         case "PAYMENT_REFUNDED":
+        case "PAYMENT_CHARGEBACK_REQUESTED":
+        case "PAYMENT_CHARGEBACK_DISPUTE":
         case "SUBSCRIPTION_DELETED":
         case "SUBSCRIPTION_INACTIVATED": {
+          if (this.supabase && payment?.id && (
+            event.event === "PAYMENT_REFUNDED" ||
+            event.event === "PAYMENT_CHARGEBACK_REQUESTED" ||
+            event.event === "PAYMENT_CHARGEBACK_DISPUTE"
+          )) {
+            const referralService = getServerReferralService(this.supabase);
+            if (referralService) {
+              await referralService.reverseCommissionForPayment({
+                paymentProvider: "asaas",
+                providerPaymentId: payment.id,
+                refundedAmount: typeof payment.refundedValue === "number" ? payment.refundedValue : payment.value,
+                reason: `asaas_${event.event.toLowerCase()}`,
+                reference: eventId,
+              }).catch((e) => console.warn("⚠️ [Referrals] Aviso em reversão Asaas:", e));
+            }
+          }
+
           if (userId && this.supabase) {
             console.log(`❌ [Asaas] Assinatura cancelada/reembolsada para usuário ${userId}`);
             await this.supabase
