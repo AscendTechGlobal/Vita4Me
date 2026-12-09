@@ -525,7 +525,7 @@ export class BillingService {
     const nextDueDateFormatted = `${firstBillingDateStr} 12:00:00`;
 
     const hosted = await asaasClient.createHostedTrialCheckout({
-      planName: `${planConfig.name} - 7 Dias Grátis`,
+      planName: `${planConfig.name} (7d Grátis)`,
       description: `Assinatura ${planConfig.name} (${params.interval === "yearly" ? "Anual" : "Mensal"}) com 7 dias de teste grátis; 1ª cobrança em ${firstBillingDateStr}`,
       value,
       cycle: params.interval === "yearly" ? "YEARLY" : "MONTHLY",
