@@ -14,7 +14,14 @@ import {
   sendSubscriptionConfirmedEmail,
   sendTestEmail,
 } from "./src/lib/emailService.js";
-import { billingService } from "./src/server/billing/billingService.js";
+import {
+  billingService,
+  BillingHttpError,
+  isProductionRuntime,
+  isStaleEventTimestamp,
+  resolveStripeCheckoutStatus,
+  validateStripeKeyEnvironment,
+} from "./src/server/billing/billingService.js";
 import { processTrialReminders } from "./src/server/billing/trialReminderWorker.js";
 import {
   deleteExamWithStorage,
@@ -78,11 +85,12 @@ export const supabaseAdmin = (supabaseUrl && supabaseServiceKey)
 // 2. STRIPE CLIENT
 // ==============================================================================
 const getStripeClient = () => {
-  const apiKey = process.env.STRIPE_SECRET_KEY;
+  const apiKey = process.env.STRIPE_SECRET_KEY?.trim();
   if (!apiKey) {
-    console.warn("⚠️ STRIPE_SECRET_KEY não definida. Modo de simulação ativo.");
+    console.warn("⚠️ STRIPE_SECRET_KEY não definida.");
     return null;
   }
+  validateStripeKeyEnvironment(apiKey);
   return new Stripe(apiKey, {
     apiVersion: "2025-02-24.acacia" as any,
   });
@@ -391,46 +399,65 @@ app.post(
         case "checkout.session.completed": {
           const session = event.data.object as Stripe.Checkout.Session;
           const userId = session.client_reference_id || session.metadata?.userId;
-          const planId = session.metadata?.planId || "individual";
+          const planId = session.metadata?.planId === "family" ? "family" : "individual";
+          const resolvedStatus = resolveStripeCheckoutStatus(session.payment_status);
 
           if (userId && supabaseAdmin) {
-            console.log(`✅ [Stripe] Checkout concluído com sucesso para o usuário ${userId}. Ativando plano: ${planId}`);
-            await supabaseAdmin
-              .from("profiles")
-              .update({
-                plan_tier: planId,
-                subscription_status: "active",
-                stripe_customer_id: typeof session.customer === "string" ? session.customer : null,
-                stripe_subscription_id: typeof session.subscription === "string" ? session.subscription : null,
-                ai_credits: planId === "family" ? 9999 : 500,
-                updated_at: new Date().toISOString(),
-              })
-              .eq("id", userId);
+            if (!resolvedStatus) {
+              console.warn(`⚠️ [Stripe] Checkout ${session.id} com payment_status=${session.payment_status}; acesso pago não liberado.`);
+              await supabaseAdmin
+                .from("profiles")
+                .update({
+                  billing_provider: "stripe",
+                  billing_customer_id: typeof session.customer === "string" ? session.customer : null,
+                  billing_subscription_id: typeof session.subscription === "string" ? session.subscription : null,
+                  stripe_customer_id: typeof session.customer === "string" ? session.customer : null,
+                  stripe_subscription_id: typeof session.subscription === "string" ? session.subscription : null,
+                  updated_at: new Date().toISOString(),
+                })
+                .eq("id", userId);
+            } else {
+              console.log(`✅ [Stripe] Checkout concluído (${resolvedStatus}) para o usuário ${userId}. Plano: ${planId}`);
+              await supabaseAdmin
+                .from("profiles")
+                .update({
+                  plan_tier: planId,
+                  subscription_status: resolvedStatus,
+                  billing_provider: "stripe",
+                  billing_customer_id: typeof session.customer === "string" ? session.customer : null,
+                  billing_subscription_id: typeof session.subscription === "string" ? session.subscription : null,
+                  stripe_customer_id: typeof session.customer === "string" ? session.customer : null,
+                  stripe_subscription_id: typeof session.subscription === "string" ? session.subscription : null,
+                  ai_credits: planId === "family" ? 9999 : 500,
+                  updated_at: new Date().toISOString(),
+                })
+                .eq("id", userId);
 
-            await recordProductAnalyticsEvent(supabaseAdmin, {
-              userId,
-              eventName: session.payment_status === "no_payment_required" ? "trial_started" : "subscription_started",
-              properties: {
-                plan_tier: planId === "family" ? "family" : "individual",
-                provider: "stripe",
-                transaction_id: session.id,
-                event_id: `stripe:${event.id}`,
-                value: typeof session.amount_total === "number" ? Number((session.amount_total / 100).toFixed(2)) : 0,
-                currency: (session.currency || "usd").toUpperCase(),
-              },
-              eventId: `stripe:${event.id}`,
-              source: "stripe_webhook",
-            });
-
-            if (session.payment_status === "no_payment_required") {
-              const referralService = getServerReferralService(supabaseAdmin);
-              if (referralService) {
-                await referralService.markTrialStarted({
-                  userId,
+              await recordProductAnalyticsEvent(supabaseAdmin, {
+                userId,
+                eventName: session.payment_status === "no_payment_required" ? "trial_started" : "subscription_started",
+                properties: {
+                  plan_tier: planId,
                   provider: "stripe",
-                  planTier: planId === "family" ? "family" : "individual",
-                  subscriptionId: typeof session.subscription === "string" ? session.subscription : null,
-                }).catch((e) => console.warn("⚠️ [Referrals] Aviso em markTrialStarted Stripe:", e));
+                  transaction_id: session.id,
+                  event_id: `stripe:${event.id}`,
+                  value: typeof session.amount_total === "number" ? Number((session.amount_total / 100).toFixed(2)) : 0,
+                  currency: (session.currency || "usd").toUpperCase(),
+                },
+                eventId: `stripe:${event.id}`,
+                source: "stripe_webhook",
+              });
+
+              if (session.payment_status === "no_payment_required") {
+                const referralService = getServerReferralService(supabaseAdmin);
+                if (referralService) {
+                  await referralService.markTrialStarted({
+                    userId,
+                    provider: "stripe",
+                    planTier: planId,
+                    subscriptionId: typeof session.subscription === "string" ? session.subscription : null,
+                  }).catch((e) => console.warn("⚠️ [Referrals] Aviso em markTrialStarted Stripe:", e));
+                }
               }
             }
           }
@@ -462,10 +489,22 @@ app.post(
           else subscriptionStatus = "inactive";
 
           if (customerId && supabaseAdmin) {
+            const { data: existingProf } = await supabaseAdmin
+              .from("profiles")
+              .select("updated_at")
+              .eq("stripe_customer_id", customerId)
+              .maybeSingle();
+
+            if (isStaleEventTimestamp(event.created * 1000, existingProf?.updated_at)) {
+              console.log(`ℹ️ [Stripe] Evento fora de ordem ignorado (${event.type} ${event.id})`);
+              break;
+            }
+
             console.log(`🔄 [Stripe] Assinatura sincronizada (${status}) para customer ${customerId}`);
             const updatePayload: any = {
               subscription_status: subscriptionStatus,
               stripe_subscription_id: subscription.id,
+              billing_subscription_id: subscription.id,
               updated_at: new Date().toISOString(),
             };
             if (subscription.metadata?.planId && ["individual", "family"].includes(subscription.metadata.planId)) {
@@ -527,13 +566,15 @@ app.post(
               .eq("stripe_customer_id", customerId)
               .maybeSingle();
 
-            await supabaseAdmin
-              .from("profiles")
-              .update({
-                subscription_status: "active",
-                updated_at: new Date().toISOString(),
-              })
-              .eq("stripe_customer_id", customerId);
+            if (invoice.amount_paid > 0) {
+              await supabaseAdmin
+                .from("profiles")
+                .update({
+                  subscription_status: "active",
+                  updated_at: new Date().toISOString(),
+                })
+                .eq("stripe_customer_id", customerId);
+            }
 
             if (paidProf?.id && invoice.amount_paid > 0) {
               await recordProductAnalyticsEvent(supabaseAdmin, {
@@ -585,7 +626,11 @@ app.post(
           const invoiceEmail = invoice.customer_email;
           const invoiceName = invoice.customer_name || "Paciente";
           if (invoiceEmail && invoice.amount_paid > 0) {
-            const amountFormatted = (invoice.amount_paid / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+            const invoiceCurrency = (invoice.currency || "usd").toUpperCase();
+            const amountFormatted = (invoice.amount_paid / 100).toLocaleString(
+              invoiceCurrency === "BRL" ? "pt-BR" : "en-US",
+              { style: "currency", currency: invoiceCurrency }
+            );
             sendSubscriptionConfirmedEmail({
               to: invoiceEmail,
               name: invoiceName,
@@ -618,6 +663,15 @@ app.post(
             invoice?: string | Stripe.Invoice | null;
             payment_intent?: string | Stripe.PaymentIntent | null;
           };
+          if (supabaseAdmin && charge.refunded && typeof charge.customer === "string") {
+            await supabaseAdmin
+              .from("profiles")
+              .update({
+                subscription_status: "canceled",
+                updated_at: new Date().toISOString(),
+              })
+              .eq("stripe_customer_id", charge.customer);
+          }
           const referralService = getServerReferralService(supabaseAdmin);
           if (referralService) {
             const invoiceId = typeof charge.invoice === "string" ? charge.invoice : charge.invoice?.id || null;
@@ -637,6 +691,20 @@ app.post(
 
         case "charge.dispute.created": {
           const dispute = event.data.object as Stripe.Dispute;
+          if (supabaseAdmin) {
+            const chargeObj = typeof dispute.charge === "object" ? dispute.charge : null;
+            const disputeCustomerId =
+              typeof chargeObj?.customer === "string" ? chargeObj.customer : null;
+            if (disputeCustomerId) {
+              await supabaseAdmin
+                .from("profiles")
+                .update({
+                  subscription_status: "past_due",
+                  updated_at: new Date().toISOString(),
+                })
+                .eq("stripe_customer_id", disputeCustomerId);
+            }
+          }
           const referralService = getServerReferralService(supabaseAdmin);
           if (referralService) {
             const chargeId = typeof dispute.charge === "string" ? dispute.charge : dispute.charge?.id || null;
@@ -2841,6 +2909,16 @@ app.post("/api/stripe/create-checkout", optionalAuth, async (req: AuthenticatedR
     const userId = req.user?.id;
     const userEmail = req.user?.email;
 
+    if (!userId) {
+      return res.status(401).json({ error: "Usuário precisa estar autenticado para iniciar o checkout." });
+    }
+    if (planId !== undefined && planId !== "individual" && planId !== "family") {
+      return res.status(400).json({ error: "Plano inválido. Use 'individual' ou 'family'." });
+    }
+    if (interval !== undefined && interval !== "monthly" && interval !== "yearly") {
+      return res.status(400).json({ error: "Intervalo inválido. Use 'monthly' ou 'yearly'." });
+    }
+
     // Normalização de Planos Oficiais da Vita4Me
     const targetPlan = planId === "family" ? "family" : "individual";
     const isYearly = interval === "yearly";
@@ -2855,7 +2933,7 @@ app.post("/api/stripe/create-checkout", optionalAuth, async (req: AuthenticatedR
     const stripe = getStripeClient();
 
     if (!stripe) {
-      return res.status(500).json({ error: "Chave STRIPE_SECRET_KEY não configurada no servidor." });
+      return res.status(503).json({ error: "Chave STRIPE_SECRET_KEY não configurada no servidor." });
     }
 
     const sessionParams: Stripe.Checkout.SessionCreateParams = {
@@ -2921,6 +2999,8 @@ app.post(
         planId,
         interval,
         provider = "asaas",
+        country,
+        currency,
         method = "pix",
         creditCard,
         creditCardHolderInfo,
@@ -2941,9 +3021,11 @@ app.post(
         userName: creditCardHolderInfo?.name || req.body?.name || undefined,
         userCpfCnpj: creditCardHolderInfo?.cpfCnpj || req.body?.cpfCnpj,
         userPhone: creditCardHolderInfo?.phone || req.body?.phone,
-        planId: planId === "family" ? "family" : "individual",
-        interval: interval === "yearly" ? "yearly" : "monthly",
-        provider: provider === "stripe" ? "stripe" : "asaas",
+        planId,
+        interval,
+        provider,
+        country,
+        currency,
         method,
         creditCard,
         creditCardHolderInfo,
@@ -2951,8 +3033,9 @@ app.post(
 
       return res.json(checkoutResult);
     } catch (err: any) {
-      console.error("❌ Erro em /api/billing/create-checkout:", err);
-      return res.status(500).json({
+      const statusCode = err instanceof BillingHttpError ? err.statusCode : 500;
+      console.error("❌ Erro em /api/billing/create-checkout:", err?.message || "Erro interno");
+      return res.status(statusCode).json({
         error: err.message || "Falha ao processar checkout unificado.",
       });
     }
@@ -2984,8 +3067,9 @@ app.get(
       const result = await billingService.getPixStatus(paymentId);
       return res.json(result);
     } catch (err: any) {
-      console.error("❌ Erro ao consultar status do Pix:", err);
-      return res.status(500).json({
+      const statusCode = err instanceof BillingHttpError ? err.statusCode : 500;
+      console.error("❌ Erro ao consultar status do Pix:", err?.message || "Erro interno");
+      return res.status(statusCode).json({
         error: err.message || "Falha ao consultar status do Pix.",
       });
     }
@@ -3049,8 +3133,9 @@ app.post(
 
       return res.status(200).json(result);
     } catch (err: any) {
-      console.error("❌ Erro ao registrar assinatura trial Asaas:", err);
-      return res.status(400).json({
+      const statusCode = err instanceof BillingHttpError ? err.statusCode : 400;
+      console.error("❌ Erro ao registrar assinatura trial Asaas:", err?.message || "Erro interno");
+      return res.status(statusCode).json({
         error: err.message || "Falha ao validar cartão e agendar assinatura no Asaas.",
       });
     }
@@ -3062,10 +3147,10 @@ app.post(
 // ==============================================================================
 app.post("/api/cron/trial-reminders", async (req: Request, res: Response) => {
   try {
-    const cronSecret = process.env.CRON_SECRET;
+    const cronSecret = process.env.CRON_SECRET?.trim();
     const authHeader = req.headers.authorization;
 
-    if (cronSecret && authHeader !== `Bearer ${cronSecret}`) {
+    if ((isProductionRuntime() && !cronSecret) || (cronSecret && authHeader !== `Bearer ${cronSecret}`)) {
       return res.status(401).json({ error: "Acesso não autorizado ao job de lembretes." });
     }
 
@@ -3101,8 +3186,9 @@ app.post("/api/webhooks/asaas", async (req: Request, res: Response) => {
     );
     return res.json(result);
   } catch (err: any) {
-    console.error("❌ Erro no webhook Asaas:", err);
-    return res.status(400).json({
+    const statusCode = err instanceof BillingHttpError ? err.statusCode : 400;
+    console.error("❌ Erro no webhook Asaas:", err?.message || "Erro interno");
+    return res.status(statusCode).json({
       error: err.message || "Erro no processamento do webhook Asaas.",
     });
   }

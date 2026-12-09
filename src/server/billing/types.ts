@@ -46,6 +46,8 @@ export interface CreateCheckoutParams {
   planId: PlanTier;
   interval: BillingInterval;
   provider: BillingProvider;
+  country?: string;
+  currency?: string;
   method?: BillingMethod;
   creditCard?: {
     holderName: string;
@@ -126,6 +128,8 @@ export interface AsaasPixQrCodeResponse {
 }
 
 export interface AsaasWebhookEvent {
+  id?: string;
+  dateCreated?: string;
   event:
     | 'PAYMENT_CREATED'
     | 'PAYMENT_AWAITING_RISK_ANALYSIS'

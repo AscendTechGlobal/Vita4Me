@@ -59,6 +59,8 @@ export interface UnifiedCheckoutRequest {
   planId: "individual" | "family";
   interval: "monthly" | "yearly";
   provider: "asaas" | "stripe";
+  country?: string;
+  currency?: "BRL" | "USD";
   method?: "pix" | "credit_card";
   cpfCnpj?: string;
   phone?: string;

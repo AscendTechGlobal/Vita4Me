@@ -1,3 +1,4 @@
+import crypto from "crypto";
 import dotenv from "dotenv";
 dotenv.config();
 import { createClient, SupabaseClient } from "@supabase/supabase-js";
@@ -17,6 +18,163 @@ import {
 } from "../../lib/emailService.js";
 import { recordProductAnalyticsEvent } from "../analytics/analyticsService.js";
 import { getServerReferralService } from "../referrals/referralFactory.js";
+
+export class BillingHttpError extends Error {
+  public readonly statusCode: number;
+  constructor(message: string, statusCode = 400) {
+    super(message);
+    this.name = "BillingHttpError";
+    this.statusCode = statusCode;
+  }
+}
+
+export function isProductionRuntime(): boolean {
+  return process.env.NODE_ENV === "production" || Boolean(process.env.K_SERVICE);
+}
+
+export function verifyAsaasWebhookToken(
+  providedToken?: string | null,
+  expectedSecret?: string | null
+): boolean {
+  const secret = (expectedSecret || "").trim();
+  const provided = (providedToken || "").trim();
+  if (!secret || !provided) return false;
+  const a = Buffer.from(provided, "utf8");
+  const b = Buffer.from(secret, "utf8");
+  if (a.length !== b.length) return false;
+  return crypto.timingSafeEqual(a, b);
+}
+
+export function validateAsaasEnvironmentKey(
+  environment: string,
+  apiKey?: string | null
+): void {
+  const key = (apiKey || "").trim();
+  if (!key) return;
+  const isProd = environment.trim().toLowerCase() === "production";
+  if (isProd && key.startsWith("$aact_hmlg_")) {
+    throw new BillingHttpError(
+      "Inconsistência de ambiente Asaas: chave sandbox configurada com ASAAS_ENVIRONMENT=production.",
+      503
+    );
+  }
+  if (!isProd && key.startsWith("$aact_prod_")) {
+    throw new BillingHttpError(
+      "Inconsistência de ambiente Asaas: chave de produção configurada fora de ASAAS_ENVIRONMENT=production.",
+      503
+    );
+  }
+}
+
+export function validateStripeKeyEnvironment(
+  apiKey?: string | null,
+  isProdEnv = isProductionRuntime()
+): void {
+  const key = (apiKey || "").trim();
+  if (!key) return;
+  if (!isProdEnv && key.startsWith("sk_live_") && process.env.ALLOW_LIVE_STRIPE_IN_DEV !== "true") {
+    throw new BillingHttpError(
+      "Chave Stripe LIVE bloqueada fora de produção para evitar transações reais acidentais.",
+      503
+    );
+  }
+}
+
+export function resolveStripeCheckoutStatus(
+  paymentStatus?: string | null
+): "active" | "trialing" | null {
+  if (paymentStatus === "paid") return "active";
+  if (paymentStatus === "no_payment_required") return "trialing";
+  return null;
+}
+
+export function isStaleEventTimestamp(
+  incomingEpochMs?: number | null,
+  existingUpdatedAtIso?: string | null
+): boolean {
+  if (!incomingEpochMs || !existingUpdatedAtIso) return false;
+  const existingMs = Date.parse(existingUpdatedAtIso);
+  if (Number.isNaN(existingMs)) return false;
+  return incomingEpochMs < existingMs - 1000;
+}
+
+export function validateCheckoutRouting(params: {
+  planId: unknown;
+  interval: unknown;
+  provider: unknown;
+  country?: unknown;
+  currency?: unknown;
+  method?: unknown;
+}): {
+  planId: "individual" | "family";
+  interval: "monthly" | "yearly";
+  provider: BillingProvider;
+  currency: "BRL" | "USD";
+  amount: number;
+  planConfig: typeof BILLING_PLANS.individual;
+} {
+  if (params.planId !== "individual" && params.planId !== "family") {
+    throw new BillingHttpError("Plano inválido. Use 'individual' ou 'family'.", 400);
+  }
+  if (params.interval !== "monthly" && params.interval !== "yearly") {
+    throw new BillingHttpError("Intervalo inválido. Use 'monthly' ou 'yearly'.", 400);
+  }
+  if (params.provider !== "asaas" && params.provider !== "stripe") {
+    throw new BillingHttpError("Provedor de pagamento inválido. Use 'asaas' ou 'stripe'.", 400);
+  }
+
+  const normalizedCountry =
+    typeof params.country === "string" && params.country.trim()
+      ? params.country.trim().toUpperCase()
+      : undefined;
+  const normalizedCurrency =
+    typeof params.currency === "string" && params.currency.trim()
+      ? params.currency.trim().toUpperCase()
+      : undefined;
+
+  if (normalizedCountry) {
+    const isBrazil = normalizedCountry === "BR" || normalizedCountry === "BRA" || normalizedCountry === "BRASIL";
+    if (isBrazil && params.provider !== "asaas") {
+      throw new BillingHttpError("Pagamentos do Brasil devem utilizar o gateway Asaas em BRL.", 400);
+    }
+    if (!isBrazil && params.provider !== "stripe") {
+      throw new BillingHttpError("Pagamentos internacionais devem utilizar o gateway Stripe em USD.", 400);
+    }
+  }
+
+  if (normalizedCurrency) {
+    if (normalizedCurrency !== "BRL" && normalizedCurrency !== "USD") {
+      throw new BillingHttpError(`Moeda não suportada pelo catálogo atual: ${normalizedCurrency}.`, 400);
+    }
+    if (params.provider === "asaas" && normalizedCurrency !== "BRL") {
+      throw new BillingHttpError("Gateway Asaas suporta apenas cobranças em BRL.", 400);
+    }
+    if (params.provider === "stripe" && normalizedCurrency !== "USD") {
+      throw new BillingHttpError("Gateway Stripe internacional suporta apenas cobranças em USD.", 400);
+    }
+  }
+
+  const planConfig = BILLING_PLANS[params.planId];
+  const isYearly = params.interval === "yearly";
+  const currency: "BRL" | "USD" = params.provider === "asaas" ? "BRL" : "USD";
+  const amount =
+    currency === "BRL"
+      ? isYearly
+        ? planConfig.yearlyMonthlyEquivalentBrl * 12
+        : planConfig.monthlyBrl
+      : isYearly
+        ? planConfig.yearlyMonthlyEquivalentUsd * 12
+        : planConfig.monthlyUsd;
+
+  return {
+    planId: params.planId,
+    interval: params.interval,
+    provider: params.provider,
+    currency,
+    amount: Number(amount.toFixed(2)),
+    planConfig,
+  };
+}
 
 export class BillingService {
   private supabase: SupabaseClient | null = null;
@@ -51,8 +209,12 @@ export class BillingService {
   }
 
   private initStripe() {
-    const apiKey = process.env.STRIPE_SECRET_KEY;
+    const apiKey = process.env.STRIPE_SECRET_KEY?.trim();
     if (apiKey) {
+      if (!isProductionRuntime() && apiKey.startsWith("sk_live_") && process.env.ALLOW_LIVE_STRIPE_IN_DEV !== "true") {
+        console.error("🚫 [Stripe] Chave LIVE detectada fora de produção — cliente Stripe bloqueado.");
+        return;
+      }
       this.stripe = new Stripe(apiKey, {
         apiVersion: "2025-02-24.acacia" as any,
       });
@@ -65,15 +227,28 @@ export class BillingService {
   public async createCheckout(
     params: CreateCheckoutParams
   ): Promise<CheckoutResult> {
-    const planConfig = BILLING_PLANS[params.planId] || BILLING_PLANS.individual;
+    const validated = validateCheckoutRouting({
+      planId: params.planId,
+      interval: params.interval,
+      provider: params.provider,
+      country: params.country,
+      currency: params.currency,
+      method: params.method,
+    });
 
     // ROTEAMENTO 1: BRASIL -> ASAAS (PIX OU CARTÃO NACIONAL)
-    if (params.provider === "asaas") {
-      return await this.createAsaasCheckout(params, planConfig);
+    if (validated.provider === "asaas") {
+      return await this.createAsaasCheckout(
+        { ...params, planId: validated.planId, interval: validated.interval, provider: "asaas" },
+        validated.planConfig
+      );
     }
 
     // ROTEAMENTO 2: EXTERIOR / GLOBAL -> STRIPE (CARTÃO / MÉTODOS INTERNACIONAIS)
-    return await this.createStripeCheckout(params, planConfig);
+    return await this.createStripeCheckout(
+      { ...params, planId: validated.planId, interval: validated.interval, provider: "stripe" },
+      validated.planConfig
+    );
   }
 
   /**
@@ -83,8 +258,16 @@ export class BillingService {
     params: CreateCheckoutParams,
     planConfig: typeof BILLING_PLANS.individual
   ): Promise<CheckoutResult> {
+    asaasClient.assertEnvironmentConsistency();
+
     if (!asaasClient.isConfigured()) {
-      console.warn("⚠️ [Asaas] ASAAS_API_KEY não configurada. Entrando em Modo de Simulação de Checkout para testes...");
+      if (isProductionRuntime() || process.env.ALLOW_BILLING_SIMULATION !== "true") {
+        throw new BillingHttpError(
+          "Gateway de pagamento Brasil (Asaas) não configurado no servidor.",
+          503
+        );
+      }
+      console.warn("⚠️ [Asaas] ASAAS_API_KEY não configurada (ALLOW_BILLING_SIMULATION=true em dev). Modo de simulação ativo.");
       const isYearly = params.interval === "yearly";
       const amount = isYearly
         ? planConfig.yearlyMonthlyEquivalentBrl * 12
@@ -206,32 +389,43 @@ export class BillingService {
       };
     }
 
-    // 3. Método Cartão de Crédito Nacional
+    // 3. Método Cartão de Crédito Nacional (Checkout Hospedado Asaas — sem PAN/CVV no backend e sem ativação prematura)
     if (params.method === "credit_card") {
-      if (!params.creditCard || !params.creditCardHolderInfo) {
-        throw new Error("Dados de cartão e titular são obrigatórios para pagamento via cartão.");
+      if (params.creditCard) {
+        throw new BillingHttpError(
+          "Dados diretos de cartão (PAN/CVV) não são aceitos neste endpoint. Utilize o checkout hospedado do Asaas.",
+          400
+        );
       }
 
-      const cardSub = await asaasClient.createCreditCardSubscription({
+      const hostedSub = await asaasClient.createHostedCreditCardSubscription({
         customerId: customer.id,
         value: amount,
         cycle,
-        description: `Vita4Me - Plano ${planConfig.name}`,
+        description: `Vita4Me - Plano ${planConfig.name} (${isYearly ? "Anual" : "Mensal"})`,
         externalReference: externalRef,
-        creditCard: params.creditCard,
-        creditCardHolderInfo: params.creditCardHolderInfo,
       });
 
       if (this.supabase) {
+        await this.supabase.from("billing_transactions").insert({
+          user_id: params.userId,
+          provider: "asaas",
+          provider_transaction_id: hostedSub.paymentId,
+          provider_subscription_id: hostedSub.subscriptionId,
+          amount,
+          currency: "BRL",
+          status: "pending",
+          payment_method: "credit_card",
+          plan_tier: params.planId,
+          invoice_url: hostedSub.invoiceUrl,
+        });
+
         await this.supabase
           .from("profiles")
           .update({
-            plan_tier: params.planId,
-            subscription_status: "active",
             billing_provider: "asaas",
             billing_customer_id: customer.id,
-            billing_subscription_id: cardSub.subscriptionId,
-            ai_credits: params.planId === "family" ? 9999 : 500,
+            billing_subscription_id: hostedSub.subscriptionId,
             updated_at: new Date().toISOString(),
           })
           .eq("id", params.userId);
@@ -240,13 +434,15 @@ export class BillingService {
       return {
         success: true,
         provider: "asaas",
-        subscriptionId: cardSub.subscriptionId,
-        status: "ACTIVE",
-        message: "Assinatura ativada com sucesso via cartão de crédito.",
+        paymentId: hostedSub.paymentId,
+        subscriptionId: hostedSub.subscriptionId,
+        checkoutUrl: hostedSub.invoiceUrl,
+        status: "PENDING_CHECKOUT",
+        message: "Checkout hospedado gerado. O acesso pago será liberado após confirmação financeira do Asaas.",
       };
     }
 
-    throw new Error(`Método de pagamento não suportado: ${params.method}`);
+    throw new BillingHttpError(`Método de pagamento não suportado: ${params.method}`, 400);
   }
 
   /**
@@ -280,10 +476,35 @@ export class BillingService {
     firstBillingDate: string;
   }> {
     if (!this.supabase) {
-      throw new Error("Supabase não inicializado no servidor.");
+      throw new BillingHttpError("Supabase não inicializado no servidor.", 503);
     }
 
-    const planConfig = BILLING_PLANS[params.planId] || BILLING_PLANS.individual;
+    asaasClient.assertEnvironmentConsistency();
+    if (!asaasClient.isConfigured()) {
+      throw new BillingHttpError("Gateway de pagamento Brasil (Asaas) não configurado no servidor.", 503);
+    }
+
+    if (params.planId !== "individual" && params.planId !== "family") {
+      throw new BillingHttpError("Plano inválido para trial.", 400);
+    }
+    if (params.interval !== "monthly" && params.interval !== "yearly") {
+      throw new BillingHttpError("Intervalo inválido para trial.", 400);
+    }
+
+    const { data: existingProfile } = await this.supabase
+      .from("profiles")
+      .select("subscription_status, trial_started_at")
+      .eq("id", params.userId)
+      .maybeSingle();
+
+    if (existingProfile?.subscription_status === "active") {
+      throw new BillingHttpError("Esta conta já possui assinatura ativa.", 409);
+    }
+    if (existingProfile?.trial_started_at) {
+      throw new BillingHttpError("O período de teste grátis de 7 dias já foi utilizado por esta conta.", 409);
+    }
+
+    const planConfig = BILLING_PLANS[params.planId];
     const value =
       params.interval === "yearly"
         ? planConfig.yearlyMonthlyEquivalentBrl * 12
@@ -388,8 +609,9 @@ export class BillingService {
     params: CreateCheckoutParams,
     planConfig: typeof BILLING_PLANS.individual
   ): Promise<CheckoutResult> {
+    validateStripeKeyEnvironment(process.env.STRIPE_SECRET_KEY);
     if (!this.stripe) {
-      throw new Error("Stripe não configurada no servidor.");
+      throw new BillingHttpError("Stripe não configurada no servidor.", 503);
     }
 
     const isYearly = params.interval === "yearly";
@@ -472,6 +694,9 @@ export class BillingService {
     payment?: any;
   }> {
     if (paymentId.startsWith("sim_pay_")) {
+      if (isProductionRuntime() || process.env.ALLOW_BILLING_SIMULATION !== "true") {
+        throw new BillingHttpError("Pagamento simulado não permitido neste ambiente.", 403);
+      }
       const timestamp = parseInt(paymentId.replace("sim_pay_", ""), 10) || Date.now();
       const elapsed = Date.now() - timestamp;
       const isPaid = elapsed >= 5000;
@@ -544,14 +769,20 @@ export class BillingService {
     event: AsaasWebhookEvent,
     authTokenHeader?: string
   ): Promise<{ processed: boolean; message: string }> {
-    // 1. Validação de autenticidade se secret estiver configurado
+    // 1. Validação fail-closed de autenticidade (sempre exigir ASAAS_WEBHOOK_SECRET com timingSafeEqual)
     const webhookSecret = process.env.ASAAS_WEBHOOK_SECRET;
-    if (webhookSecret && authTokenHeader !== webhookSecret) {
-      console.warn("⚠️ [Asaas Webhook] Token de autenticação inválido.");
-      throw new Error("Não autorizado: token do webhook Asaas inválido.");
+    if (!verifyAsaasWebhookToken(authTokenHeader, webhookSecret)) {
+      console.warn("⚠️ [Asaas Webhook] Token de autenticação ausente ou inválido.");
+      throw new BillingHttpError("Não autorizado: token do webhook Asaas ausente ou inválido.", 401);
     }
 
-    const eventId = `asaas_${event.event}_${event.payment?.id || event.subscription?.id || Date.now()}`;
+    if (!event || typeof event.event !== "string" || !event.event.trim()) {
+      throw new BillingHttpError("Payload de webhook Asaas inválido.", 400);
+    }
+
+    const eventId = event.id
+      ? `asaas_${event.id}`
+      : `asaas_${event.event}_${event.payment?.id || event.subscription?.id || "no_ref"}`;
 
     // 2. Idempotência no Supabase
     if (this.supabase) {
@@ -603,7 +834,31 @@ export class BillingService {
       switch (event.event) {
         case "PAYMENT_CONFIRMED":
         case "PAYMENT_RECEIVED": {
+          // Nunca conceder acesso pago se status do pagamento for PENDING/OVERDUE/REFUNDED
+          if (
+            payment?.status &&
+            payment.status !== "CONFIRMED" &&
+            payment.status !== "RECEIVED" &&
+            payment.status !== "RECEIVED_IN_CASH"
+          ) {
+            console.warn(`⚠️ [Asaas] Ignorando ${event.event} com status não confirmado: ${payment.status}`);
+            break;
+          }
+
           if (userId && this.supabase) {
+            // Proteção contra evento fora de ordem: não reativar pagamento já estornado/chargeback
+            if (payment?.id) {
+              const { data: existingTx } = await this.supabase
+                .from("billing_transactions")
+                .select("status")
+                .eq("provider_transaction_id", payment.id)
+                .maybeSingle();
+              if (existingTx?.status === "refunded" || existingTx?.status === "chargeback") {
+                console.warn(`⚠️ [Asaas] Ignorando ${event.event} fora de ordem para pagamento já ${existingTx.status}: ${payment.id}`);
+                break;
+              }
+            }
+
             const resolvedPlan = planId === "family" ? "family" : "individual";
             console.log(`✅ [Asaas] Pagamento confirmado para usuário ${userId}. Ativando plano: ${resolvedPlan}`);
 
@@ -683,16 +938,25 @@ export class BillingService {
           break;
         }
 
-        case "PAYMENT_OVERDUE": {
+        case "PAYMENT_OVERDUE":
+        case "PAYMENT_CREDIT_CARD_CAPTURE_REFUSED":
+        case "PAYMENT_PRE_AUTHORIZATION_FAILED": {
           if (userId && this.supabase) {
-            console.log(`⚠️ [Asaas] Pagamento atrasado para usuário ${userId}`);
-            await this.supabase
+            console.log(`⚠️ [Asaas] Falha/atraso de pagamento (${event.event}) para usuário ${userId}`);
+            const { data: currentProf } = await this.supabase
               .from("profiles")
-              .update({
-                subscription_status: "past_due",
-                updated_at: new Date().toISOString(),
-              })
-              .eq("id", userId);
+              .select("subscription_status")
+              .eq("id", userId)
+              .maybeSingle();
+            if (currentProf?.subscription_status !== "canceled") {
+              await this.supabase
+                .from("profiles")
+                .update({
+                  subscription_status: "past_due",
+                  updated_at: new Date().toISOString(),
+                })
+                .eq("id", userId);
+            }
           }
           break;
         }
@@ -723,6 +987,15 @@ export class BillingService {
             event.event === "PAYMENT_CHARGEBACK_REQUESTED" ||
             event.event === "PAYMENT_CHARGEBACK_DISPUTE"
           )) {
+            const txFinalStatus = event.event === "PAYMENT_REFUNDED" ? "refunded" : "chargeback";
+            await this.supabase
+              .from("billing_transactions")
+              .update({
+                status: txFinalStatus,
+                updated_at: new Date().toISOString(),
+              })
+              .eq("provider_transaction_id", payment.id);
+
             const referralService = getServerReferralService(this.supabase);
             if (referralService) {
               await referralService.reverseCommissionForPayment({
@@ -820,23 +1093,39 @@ export class BillingService {
           const session = event.data.object as Stripe.Checkout.Session;
           const userId = session.client_reference_id || session.metadata?.userId;
           const planId = (session.metadata?.planId as "individual" | "family") || "individual";
+          const resolvedStatus = resolveStripeCheckoutStatus(session.payment_status);
 
           if (userId && this.supabase) {
-            console.log(`✅ [Stripe] Checkout concluído para usuário ${userId}. Ativando plano: ${planId}`);
-            await this.supabase
-              .from("profiles")
-              .update({
-                plan_tier: planId,
-                subscription_status: "active",
-                billing_provider: "stripe",
-                billing_customer_id: typeof session.customer === "string" ? session.customer : null,
-                billing_subscription_id: typeof session.subscription === "string" ? session.subscription : null,
-                stripe_customer_id: typeof session.customer === "string" ? session.customer : null,
-                stripe_subscription_id: typeof session.subscription === "string" ? session.subscription : null,
-                ai_credits: planId === "family" ? 9999 : 500,
-                updated_at: new Date().toISOString(),
-              })
-              .eq("id", userId);
+            if (!resolvedStatus) {
+              console.warn(`⚠️ [Stripe] Checkout ${session.id} com payment_status=${session.payment_status}; acesso pago não liberado.`);
+              await this.supabase
+                .from("profiles")
+                .update({
+                  billing_provider: "stripe",
+                  billing_customer_id: typeof session.customer === "string" ? session.customer : null,
+                  billing_subscription_id: typeof session.subscription === "string" ? session.subscription : null,
+                  stripe_customer_id: typeof session.customer === "string" ? session.customer : null,
+                  stripe_subscription_id: typeof session.subscription === "string" ? session.subscription : null,
+                  updated_at: new Date().toISOString(),
+                })
+                .eq("id", userId);
+            } else {
+              console.log(`✅ [Stripe] Checkout concluído (${resolvedStatus}) para usuário ${userId}. Plano: ${planId}`);
+              await this.supabase
+                .from("profiles")
+                .update({
+                  plan_tier: planId,
+                  subscription_status: resolvedStatus,
+                  billing_provider: "stripe",
+                  billing_customer_id: typeof session.customer === "string" ? session.customer : null,
+                  billing_subscription_id: typeof session.subscription === "string" ? session.subscription : null,
+                  stripe_customer_id: typeof session.customer === "string" ? session.customer : null,
+                  stripe_subscription_id: typeof session.subscription === "string" ? session.subscription : null,
+                  ai_credits: planId === "family" ? 9999 : 500,
+                  updated_at: new Date().toISOString(),
+                })
+                .eq("id", userId);
+            }
           }
 
           const customerEmail = session.customer_details?.email || session.customer_email;

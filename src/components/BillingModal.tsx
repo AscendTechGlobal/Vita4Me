@@ -220,6 +220,8 @@ export const BillingModal: React.FC<BillingModalProps> = ({ isOpen, onClose }) =
           planId: targetPlanId,
           interval,
           provider: "asaas",
+          country: "BR",
+          currency: "BRL",
           method,
           cpfCnpj: cpf.replace(/\D/g, ""),
         });
@@ -249,6 +251,8 @@ export const BillingModal: React.FC<BillingModalProps> = ({ isOpen, onClose }) =
         planId: targetPlanId,
         interval,
         provider: "stripe",
+        country: "INTL",
+        currency: "USD",
       });
 
       if (stripeRes.checkoutUrl) {

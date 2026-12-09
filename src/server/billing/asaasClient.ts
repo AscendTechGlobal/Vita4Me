@@ -6,19 +6,36 @@ import {
 
 export class AsaasClient {
   private apiKey: string;
+  private environment: "production" | "sandbox";
   private baseUrl: string;
 
   constructor() {
-    this.apiKey = process.env.ASAAS_API_KEY || "";
-    const env = process.env.ASAAS_ENVIRONMENT || "sandbox";
+    this.apiKey = (process.env.ASAAS_API_KEY || "").trim();
+    const rawEnv = (process.env.ASAAS_ENVIRONMENT || "").trim().toLowerCase();
+    this.environment = rawEnv === "production" ? "production" : "sandbox";
     this.baseUrl =
-      env === "production"
+      this.environment === "production"
         ? "https://api.asaas.com/v3"
         : "https://sandbox.asaas.com/v3";
   }
 
+  public getEnvironment(): "production" | "sandbox" {
+    return this.environment;
+  }
+
   public isConfigured(): boolean {
     return Boolean(this.apiKey && this.apiKey.trim().length > 0);
+  }
+
+  public assertEnvironmentConsistency(): void {
+    const key = this.apiKey.trim();
+    if (!key) return;
+    if (this.environment === "production" && key.startsWith("$aact_hmlg_")) {
+      throw new Error("Inconsistência de ambiente Asaas: chave sandbox configurada com ASAAS_ENVIRONMENT=production.");
+    }
+    if (this.environment !== "production" && key.startsWith("$aact_prod_")) {
+      throw new Error("Inconsistência de ambiente Asaas: chave de produção configurada fora de ASAAS_ENVIRONMENT=production.");
+    }
   }
 
   private async request<T>(endpoint: string, options: RequestInit = {}): Promise<T> {
@@ -27,6 +44,7 @@ export class AsaasClient {
         "ASAAS_API_KEY não configurada no ambiente. Configure no arquivo .env."
       );
     }
+    this.assertEnvironmentConsistency();
 
     const url = `${this.baseUrl}${endpoint.startsWith("/") ? endpoint : `/${endpoint}`}`;
     const headers: Record<string, string> = {
@@ -169,6 +187,59 @@ export class AsaasClient {
       paymentId: firstPayment.id,
       pix: pixData,
       invoiceUrl: firstPayment.invoiceUrl,
+    };
+  }
+
+  /**
+   * Cria Assinatura Recorrente via Cartão em Checkout Hospedado Asaas (sem tráfego de PAN/CVV pelo backend)
+   */
+  public async createHostedCreditCardSubscription(params: {
+    customerId: string;
+    value: number;
+    cycle: "MONTHLY" | "YEARLY";
+    description: string;
+    externalReference: string;
+    nextDueDate?: string;
+  }): Promise<{
+    subscriptionId: string;
+    paymentId: string;
+    invoiceUrl: string;
+    status: string;
+    nextDueDate: string;
+  }> {
+    const nextDueDate = params.nextDueDate || new Date().toISOString().split("T")[0];
+
+    const subscription = await this.request<{ id: string; status?: string; nextDueDate?: string }>(
+      "/subscriptions",
+      {
+        method: "POST",
+        body: JSON.stringify({
+          customer: params.customerId,
+          billingType: "CREDIT_CARD",
+          value: params.value,
+          nextDueDate,
+          cycle: params.cycle,
+          description: params.description,
+          externalReference: params.externalReference,
+        }),
+      }
+    );
+
+    const paymentsList = await this.request<{ data: AsaasPayment[] }>(
+      `/subscriptions/${subscription.id}/payments`
+    );
+
+    const firstPayment = paymentsList.data?.[0];
+    if (!firstPayment || !firstPayment.invoiceUrl) {
+      throw new Error("Assinatura criada, mas a URL de checkout hospedado do Asaas não foi gerada.");
+    }
+
+    return {
+      subscriptionId: subscription.id,
+      paymentId: firstPayment.id,
+      invoiceUrl: firstPayment.invoiceUrl,
+      status: firstPayment.status || "PENDING",
+      nextDueDate: subscription.nextDueDate || nextDueDate,
     };
   }
 
