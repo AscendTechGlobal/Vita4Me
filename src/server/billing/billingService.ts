@@ -72,7 +72,8 @@ export function validateStripeKeyEnvironment(
 ): void {
   const key = (apiKey || "").trim();
   if (!key) return;
-  if (!isProdEnv && key.startsWith("sk_live_") && process.env.ALLOW_LIVE_STRIPE_IN_DEV !== "true") {
+  const isLiveKey = key.startsWith("sk_live_") || key.startsWith("rk_live_");
+  if (!isProdEnv && isLiveKey && process.env.ALLOW_LIVE_STRIPE_IN_DEV !== "true") {
     throw new BillingHttpError(
       "Chave Stripe LIVE bloqueada fora de produção para evitar transações reais acidentais.",
       503
@@ -211,7 +212,8 @@ export class BillingService {
   private initStripe() {
     const apiKey = process.env.STRIPE_SECRET_KEY?.trim();
     if (apiKey) {
-      if (!isProductionRuntime() && apiKey.startsWith("sk_live_") && process.env.ALLOW_LIVE_STRIPE_IN_DEV !== "true") {
+      const isLiveKey = apiKey.startsWith("sk_live_") || apiKey.startsWith("rk_live_");
+      if (!isProductionRuntime() && isLiveKey && process.env.ALLOW_LIVE_STRIPE_IN_DEV !== "true") {
         console.error("🚫 [Stripe] Chave LIVE detectada fora de produção — cliente Stripe bloqueado.");
         return;
       }
@@ -523,7 +525,7 @@ export class BillingService {
     const nextDueDateFormatted = `${firstBillingDateStr} 12:00:00`;
 
     const hosted = await asaasClient.createHostedTrialCheckout({
-      planName: `${planConfig.name} - 7 Dias Grátis`,
+      planName: `${planConfig.name} (7d Grátis)`,
       description: `Assinatura ${planConfig.name} (${params.interval === "yearly" ? "Anual" : "Mensal"}) com 7 dias de teste grátis; 1ª cobrança em ${firstBillingDateStr}`,
       value,
       cycle: params.interval === "yearly" ? "YEARLY" : "MONTHLY",

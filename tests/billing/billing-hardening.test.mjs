@@ -126,8 +126,14 @@ test("6. Sandbox vs Production key separation blocks mismatched Asaas and Stripe
     () => validateStripeKeyEnvironment("sk_live_abc123", false),
     (err) => err instanceof BillingHttpError && err.statusCode === 503
   );
+  assert.throws(
+    () => validateStripeKeyEnvironment("rk_live_abc123", false),
+    (err) => err instanceof BillingHttpError && err.statusCode === 503
+  );
   assert.doesNotThrow(() => validateStripeKeyEnvironment("sk_test_abc123", false));
+  assert.doesNotThrow(() => validateStripeKeyEnvironment("rk_test_abc123", false));
   assert.doesNotThrow(() => validateStripeKeyEnvironment("sk_live_abc123", true));
+  assert.doesNotThrow(() => validateStripeKeyEnvironment("rk_live_abc123", true));
 });
 
 test("7. Asaas trial rejects raw creditCard PAN/CVV payload (hosted checkout only)", async () => {
@@ -145,4 +151,76 @@ test("7. Asaas trial rejects raw creditCard PAN/CVV payload (hosted checkout onl
       }),
     (err) => err instanceof BillingHttpError && err.statusCode === 400
   );
+});
+
+test("8. Asaas CHECKOUT_PAID and SUBSCRIPTION_CREATED never promote trial or pending charge to paid active", async () => {
+  const prevSecret = process.env.ASAAS_WEBHOOK_SECRET;
+  process.env.ASAAS_WEBHOOK_SECRET = "test_wh_secret_12345";
+  const updates = [];
+  const fakeSupabase = {
+    from(table) {
+      return {
+        select() { return this; },
+        eq() { return this; },
+        or() { return this; },
+        limit() { return this; },
+        single: async () => ({ data: null, error: null }),
+        maybeSingle: async () =>
+          table === "profiles"
+            ? { data: { subscription_status: "inactive", trial_started_at: null, email: null, full_name: "Test" }, error: null }
+            : { data: null, error: null },
+        upsert: async () => ({ error: null }),
+        insert: async () => ({ error: null }),
+        update(payload) {
+          updates.push({ table, payload });
+          return { eq: async () => ({ error: null }) };
+        },
+      };
+    },
+  };
+
+  try {
+    const svc = new BillingService();
+    svc.supabase = fakeSupabase;
+
+    // 1. CHECKOUT_PAID with :trial -> MUST set "trialing", NEVER "active"
+    await svc.handleAsaasWebhook(
+      {
+        id: "evt_trial_1",
+        event: "CHECKOUT_PAID",
+        checkout: { id: "chk_1", externalReference: "user-1:individual:monthly:trial", customer: "cus_1", subscription: "sub_1" },
+      },
+      "test_wh_secret_12345"
+    );
+    const trialUpdates = updates.filter((u) => u.table === "profiles");
+    assert.equal(trialUpdates.length, 1);
+    assert.equal(trialUpdates[0].payload.subscription_status, "trialing");
+
+    // 2. SUBSCRIPTION_CREATED without :trial -> MUST NOT update profiles to "active" or "trialing"
+    updates.length = 0;
+    await svc.handleAsaasWebhook(
+      {
+        id: "evt_sub_non_trial",
+        event: "SUBSCRIPTION_CREATED",
+        subscription: { id: "sub_2", customer: "cus_2", value: 29, nextDueDate: "2026-12-10", cycle: "MONTHLY", description: "Plano", status: "ACTIVE", externalReference: "user-2:individual:monthly" },
+      },
+      "test_wh_secret_12345"
+    );
+    assert.equal(updates.filter((u) => u.table === "profiles").length, 0);
+
+    // 3. PAYMENT_CONFIRMED with payment.status = PENDING -> MUST NOT grant "active"
+    updates.length = 0;
+    await svc.handleAsaasWebhook(
+      {
+        id: "evt_pending_pay",
+        event: "PAYMENT_CONFIRMED",
+        payment: { id: "pay_pending_1", customer: "cus_3", value: 29, billingType: "PIX", status: "PENDING", dueDate: "2026-12-10", externalReference: "user-3:individual:monthly" },
+      },
+      "test_wh_secret_12345"
+    );
+    assert.equal(updates.filter((u) => u.table === "profiles").length, 0);
+  } finally {
+    if (prevSecret !== undefined) process.env.ASAAS_WEBHOOK_SECRET = prevSecret;
+    else delete process.env.ASAAS_WEBHOOK_SECRET;
+  }
 });

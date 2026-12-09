@@ -16,7 +16,7 @@ export class AsaasClient {
     this.baseUrl =
       this.environment === "production"
         ? "https://api.asaas.com/v3"
-        : "https://sandbox.asaas.com/v3";
+        : "https://api-sandbox.asaas.com/v3";
   }
 
   public getEnvironment(): "production" | "sandbox" {
@@ -227,8 +227,8 @@ export class AsaasClient {
       },
       items: [
         {
-          name: params.planName.slice(0, 60),
-          description: params.description.slice(0, 200),
+          name: params.planName.slice(0, 30),
+          description: params.description.slice(0, 150),
           quantity: 1,
           value: params.value,
         },
@@ -239,18 +239,8 @@ export class AsaasClient {
       },
     };
 
-    if (params.customerData) {
-      const cleanCpf = params.customerData.cpfCnpj?.replace(/\D/g, "");
-      const cleanPhone = params.customerData.phone?.replace(/\D/g, "");
-      const customerData: Record<string, string> = {};
-      if (params.customerData.name?.trim()) customerData.name = params.customerData.name.trim();
-      if (params.customerData.email?.trim()) customerData.email = params.customerData.email.trim();
-      if (cleanCpf) customerData.cpfCnpj = cleanCpf;
-      if (cleanPhone) customerData.phone = cleanPhone;
-      if (Object.keys(customerData).length > 0) {
-        payload.customerData = customerData;
-      }
-    }
+    // Não enviar customerData parcial no /v3/checkouts (Asaas exige phoneNumber + endereço completo quando enviado);
+    // a página hospedada do Asaas coleta dados cadastrais e cartão diretamente com escopo PCI SAQ-A.
 
     const res = await this.request<{ id: string; link?: string; url?: string }>(
       "/checkouts",
